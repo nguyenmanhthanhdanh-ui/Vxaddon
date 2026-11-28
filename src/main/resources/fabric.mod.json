@@ -1,20 +1,18 @@
+
 {
   "schemaVersion": 1,
-  "id": "addon-template",
+  "id": "vxaddon",
   "version": "${version}",
-  "name": "Addon Template",
-  "description": "An addon template for Meteor Client addons.",
+  "name": "VxAddon",
+  "description": "A Meteor Client addon.",
   "authors": [
     "seasnail"
   ],
-  "contact": {
-    "sources": "https://github.com/MeteorDevelopment/meteor-addon-template"
-  },
   "icon": "assets/template/icon.png",
   "environment": "client",
   "entrypoints": {
     "meteor": [
-      "com.example.addon.AddonTemplate"
+      "com.vxaddon.addon.VxAddon"
     ]
   },
   "mixins": [
