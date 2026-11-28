@@ -1,3 +1,4 @@
+
 plugins {
     alias(libs.plugins.fabric.loom)
 }
@@ -7,15 +8,17 @@ val mavenGroup = providers.gradleProperty("maven_group").get()
 
 base {
     archivesName = archivesBaseName
-    version = libs.versions.mod.version.get()
-    group = mavenGroup
 }
+
+version = libs.versions.mod.version.get()
+group = mavenGroup
 
 repositories {
     maven {
         name = "meteor-maven"
         url = uri("https://maven.meteordev.org/releases")
     }
+
     maven {
         name = "meteor-maven-snapshots"
         url = uri("https://maven.meteordev.org/snapshots")
@@ -23,36 +26,38 @@ repositories {
 }
 
 dependencies {
-    // Fabric
+    // Minecraft
     minecraft(libs.minecraft)
-    implementation(libs.fabric.loader)
 
-    // Meteor
-    implementation(libs.meteor.client)
+    // Mojang Mappings
+    mappings(loom.officialMojangMappings())
+
+    // Fabric Loader
+    modImplementation(libs.fabric.loader)
+
+    // Meteor Client
+    modImplementation(libs.meteor.client)
 }
 
 java {
     toolchain {
-        languageVersion.set(JavaLanguageVersion.of(libs.versions.jdk.get().toInt()))
+        languageVersion.set(
+            JavaLanguageVersion.of(libs.versions.jdk.get().toInt())
+        )
     }
 }
 
 fun toMinecraftCompat(version: String): String {
-    val stable = Regex("""^(\d{2})\.([1-9]\d*)(?:\.(\d+))?$""")
+    val stable = Regex("""^(\d+)\.(\d+)(?:\.(\d+))?$""")
 
     stable.matchEntire(version)?.let {
-        val (year, drop, _) = it.destructured
-        return "~$year.$drop"
-    }
+        val (major, minor, patch) = it.destructured
 
-    val pre = Regex("""^(\d{2})\.([1-9]\d*)-pre[-.](\d+)$""")
-    pre.matchEntire(version)?.let {
-        return version.replace("-pre-", "-pre.")
-    }
-
-    val rc = Regex("""^(\d{2})\.([1-9]\d*)-rc[-.](\d+)$""")
-    rc.matchEntire(version)?.let {
-        return version.replace("-rc-", "-rc.")
+        return if (patch.isNotEmpty()) {
+            "~$major.$minor.$patch"
+        } else {
+            "~$major.$minor"
+        }
     }
 
     return version
@@ -62,11 +67,14 @@ tasks {
     processResources {
         val propertyMap = mapOf(
             "version" to project.version,
-            "minecraft_version" to toMinecraftCompat(libs.versions.minecraft.get()),
-            "jdk_version" to libs.versions.jdk.get(),
+            "minecraft_version" to toMinecraftCompat(
+                libs.versions.minecraft.get()
+            ),
+            "jdk_version" to libs.versions.jdk.get()
         )
 
         inputs.properties(propertyMap)
+
         filesMatching("fabric.mod.json") {
             expand(propertyMap)
         }
@@ -74,6 +82,7 @@ tasks {
 
     jar {
         inputs.property("archivesName", archivesBaseName)
+
         val licenseName = "LICENSE_$archivesBaseName"
 
         from("LICENSE") {
