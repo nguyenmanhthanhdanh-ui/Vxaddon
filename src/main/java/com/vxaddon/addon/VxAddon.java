@@ -24,7 +24,6 @@ public class VxAddon extends MeteorAddon {
         modules.add(new SusChunkFinder());
         modules.add(new KelpESP());
         modules.add(new VxStorageESP());
-        modules.add(new BlockEntitiesESP());
         modules.add(new PlayerDebug());
         modules.add(new VxFreecam());
     }
