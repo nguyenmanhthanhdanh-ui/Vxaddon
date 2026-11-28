@@ -487,7 +487,7 @@ public class SusChunkFinder extends Module {
         );
 
         ChunkPos playerChunk = new ChunkPos(mc.player.blockPosition());
-        Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
+        Vec3 camera = mc.gameRenderer.getMainCamera().position();
 
         for (Map.Entry<ChunkPos, Detection> entry : cache.entrySet()) {
             ChunkPos chunk = entry.getKey();
