@@ -15,8 +15,6 @@
       "com.vxaddon.addon.VxAddon"
     ]
   },
-  "mixins": [
-    "addon-template.mixins.json"
   ],
   "custom": {
     "meteor-client:color": "225,25,25",
