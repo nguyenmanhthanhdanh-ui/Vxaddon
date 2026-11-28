@@ -16,6 +16,7 @@
       "com.vxaddon.addon.VxAddon"
     ]
   },
+  
   ],
   "custom": {
     "meteor-client:color": "225,25,25",
