@@ -6,7 +6,7 @@
   "name": "VxAddon",
   "description": "A Meteor Client addon.",
   "authors": [
-    "seasnail"
+    "VX"
   ],
   "environment": "client",
   "entrypoints": {
