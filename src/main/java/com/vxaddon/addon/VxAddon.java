@@ -26,7 +26,7 @@ public class VxAddon extends MeteorAddon {
         modules.add(new VxStorageESP());
         modules.add(new BlockEntitiesESP());
         modules.add(new PlayerDebug());
-        modules.add(new VXFreecam());
+        modules.add(new VxFreecam());
     }
 
     @Override
