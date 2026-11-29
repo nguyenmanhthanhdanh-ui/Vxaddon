@@ -1,3 +1,4 @@
+
 package com.vxaddon.addon.modules;
 
 import com.vxaddon.addon.VxAddon;
@@ -13,6 +14,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 import org.joml.Vector3d;
+import org.lwjgl.glfw.GLFW;
 
 public class VxFreecam extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
@@ -23,6 +25,8 @@ public class VxFreecam extends Module {
             .description("Camera movement speed.")
             .defaultValue(1.0)
             .min(0.1)
+            .max(5.0)
+            .sliderMin(0.1)
             .sliderMax(5.0)
             .build()
     );
@@ -33,10 +37,19 @@ public class VxFreecam extends Module {
     public float yaw, pitch;
     public float prevYaw, prevPitch;
 
-    private boolean forward, backward, left, right, up, down;
+    private boolean forward;
+    private boolean backward;
+    private boolean left;
+    private boolean right;
+    private boolean up;
+    private boolean down;
 
     public VxFreecam() {
-        super(VxAddon.CATEGORY, "vx-freecam", "PT-style free camera.");
+        super(
+            VxAddon.CATEGORY,
+            "vx-freecam",
+            "PT-style free camera."
+        );
     }
 
     @Override
@@ -60,7 +73,12 @@ public class VxFreecam extends Module {
     }
 
     private void unpress() {
-        forward = backward = left = right = up = down = false;
+        forward = false;
+        backward = false;
+        left = false;
+        right = false;
+        up = false;
+        down = false;
     }
 
     public void changeLookDirection(double x, double y) {
@@ -120,7 +138,7 @@ public class VxFreecam extends Module {
     private void onKey(KeyEvent event) {
         if (mc.screen != null) return;
 
-        boolean pressed = event.action.toString().contains("Press");
+        boolean pressed = event.action != GLFW.GLFW_RELEASE;
 
         if (mc.options.keyUp.matches(event.input)) {
             forward = pressed;
@@ -167,4 +185,5 @@ public class VxFreecam extends Module {
     public float getPitch(float delta) {
         return Mth.rotLerp(delta, prevPitch, pitch);
     }
-}
+    }
+            
