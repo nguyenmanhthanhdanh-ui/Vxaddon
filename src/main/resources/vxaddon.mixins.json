@@ -1,13 +1,9 @@
-
 {
   "required": true,
-  "minVersion": "0.8",
   "package": "com.vxaddon.addon.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": [
-    "CameraMixin"
-    "MouseMixin"
-  ],
+  "mixins": [],
+  "client": [],
   "injectors": {
     "defaultRequire": 1
   }
