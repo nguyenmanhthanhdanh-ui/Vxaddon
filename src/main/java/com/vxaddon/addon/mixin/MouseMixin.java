@@ -1,178 +1,37 @@
 
-package com.vxaddon.addon.modules;
+package com.vxaddon.addon.mixin;
 
-import com.vxaddon.addon.VxAddon;
+import com.vxaddon.addon.modules.VxFreecam;
+import meteordevelopment.meteorclient.systems.modules.Modules;
 
-import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.events.world.ChunkOcclusionEvent;
-import meteordevelopment.meteorclient.settings.*;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.orbit.EventHandler;
+import net.minecraft.client.MouseHandler;
 
-import net.minecraft.util.Mth;
-import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import org.joml.Vector3d;
+@Mixin(MouseHandler.class)
+public abstract class MouseMixin {
 
-public class VxFreecam extends Module {
-    private final SettingGroup sgGeneral = settings.getDefaultGroup();
+    @Shadow
+    private double accumulatedDX;
 
-    private final Setting<Double> speed = sgGeneral.add(
-        new DoubleSetting.Builder()
-            .name("speed")
-            .description("Camera movement speed.")
-            .defaultValue(1.0)
-            .min(0.1)
-            .max(5.0)
-            .sliderMin(0.1)
-            .sliderMax(5.0)
-            .build()
-    );
+    @Shadow
+    private double accumulatedDY;
 
-    public final Vector3d pos = new Vector3d();
-    public final Vector3d prevPos = new Vector3d();
+    @Inject(method = "turnPlayer", at = @At("HEAD"), cancellable = true)
+    private void vxaddon$updateMouse(double timeDelta, CallbackInfo ci) {
+        VxFreecam freecam = Modules.get().get(VxFreecam.class);
 
-    public float yaw, pitch;
-    public float prevYaw, prevPitch;
+        if (freecam == null || !freecam.isActive()) return;
 
-    private boolean forward;
-    private boolean backward;
-    private boolean left;
-    private boolean right;
-    private boolean up;
-    private boolean down;
+        freecam.changeLookDirection(accumulatedDX, accumulatedDY);
 
-    public VxFreecam() {
-        super(
-            VxAddon.CATEGORY,
-            "vx-freecam",
-            "PT-style free camera."
-        );
-    }
+        accumulatedDX = 0;
+        accumulatedDY = 0;
 
-    @Override
-    public void onActivate() {
-        if (mc.player == null || mc.gameRenderer == null) return;
-
-        Vec3 camera = mc.gameRenderer.getMainCamera().position();
-
-        pos.set(camera.x, camera.y, camera.z);
-        prevPos.set(pos);
-
-        yaw = prevYaw = mc.player.getYRot();
-        pitch = prevPitch = mc.player.getXRot();
-
-        unpress();
-    }
-
-    @Override
-    public void onDeactivate() {
-        unpress();
-    }
-
-    private void unpress() {
-        forward = false;
-        backward = false;
-        left = false;
-        right = false;
-        up = false;
-        down = false;
-    }
-
-    public void changeLookDirection(double x, double y) {
-        double sensitivity = mc.options.sensitivity().get() * 0.6 + 0.2;
-        double factor = sensitivity * sensitivity * sensitivity * 8.0;
-
-        yaw += (float) (x * factor * 0.15);
-        pitch += (float) (y * factor * 0.15);
-
-        pitch = Mth.clamp(pitch, -90.0f, 90.0f);
-    }
-
-    @EventHandler
-    private void onTick(TickEvent.Pre event) {
-        if (mc.player == null) return;
-
-        prevPos.set(pos);
-        prevYaw = yaw;
-        prevPitch = pitch;
-
-        // Đọc trực tiếp trạng thái keybind Minecraft.
-        forward = mc.options.keyUp.isDown();
-        backward = mc.options.keyDown.isDown();
-        left = mc.options.keyLeft.isDown();
-        right = mc.options.keyRight.isDown();
-        up = mc.options.keyJump.isDown();
-        down = mc.options.keyShift.isDown();
-
-        Vec3 forwardVec = Vec3.directionFromRotation(0, yaw);
-        Vec3 rightVec = Vec3.directionFromRotation(0, yaw + 90);
-
-        double velocity = speed.get()
-            * (mc.options.keySprint.isDown() ? 2.0 : 1.0)
-            * 0.2;
-
-        double dx = 0;
-        double dy = 0;
-        double dz = 0;
-
-        if (forward) {
-            dx += forwardVec.x * velocity;
-            dz += forwardVec.z * velocity;
-        }
-
-        if (backward) {
-            dx -= forwardVec.x * velocity;
-            dz -= forwardVec.z * velocity;
-        }
-
-        if (right) {
-            dx += rightVec.x * velocity;
-            dz += rightVec.z * velocity;
-        }
-
-        if (left) {
-            dx -= rightVec.x * velocity;
-            dz -= rightVec.z * velocity;
-        }
-
-        if (up) dy += velocity;
-        if (down) dy -= velocity;
-
-        // Chuẩn hóa để di chuyển chéo không nhanh hơn.
-        double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-        if (length > velocity && velocity > 0) {
-            dx = dx / length * velocity;
-            dy = dy / length * velocity;
-            dz = dz / length * velocity;
-        }
-
-        pos.add(dx, dy, dz);
-    }
-
-    @EventHandler
-    private void onChunkOcclusion(ChunkOcclusionEvent event) {
-        event.cancel();
-    }
-
-    public double getX(float delta) {
-        return Mth.lerp(delta, prevPos.x, pos.x);
-    }
-
-    public double getY(float delta) {
-        return Mth.lerp(delta, prevPos.y, pos.y);
-    }
-
-    public double getZ(float delta) {
-        return Mth.lerp(delta, prevPos.z, pos.z);
-    }
-
-    public float getYaw(float delta) {
-        return Mth.rotLerp(delta, prevYaw, yaw);
-    }
-
-    public float getPitch(float delta) {
-        return Mth.rotLerp(delta, prevPitch, pitch);
+        ci.cancel();
     }
 }
