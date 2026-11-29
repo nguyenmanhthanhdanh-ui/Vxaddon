@@ -3,12 +3,10 @@ package com.vxaddon.addon.modules;
 
 import com.vxaddon.addon.VxAddon;
 
-import meteordevelopment.meteorclient.events.meteor.KeyEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.events.world.ChunkOcclusionEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
 import meteordevelopment.orbit.EventHandler;
 
 import net.minecraft.util.Mth;
@@ -37,13 +35,6 @@ public class VxFreecam extends Module {
     public float yaw, pitch;
     public float prevYaw, prevPitch;
 
-    private boolean forward;
-    private boolean backward;
-    private boolean left;
-    private boolean right;
-    private boolean up;
-    private boolean down;
-
     public VxFreecam() {
         super(
             VxAddon.CATEGORY,
@@ -63,22 +54,11 @@ public class VxFreecam extends Module {
 
         yaw = prevYaw = mc.player.getYRot();
         pitch = prevPitch = mc.player.getXRot();
-
-        unpress();
     }
 
     @Override
     public void onDeactivate() {
-        unpress();
-    }
-
-    private void unpress() {
-        forward = false;
-        backward = false;
-        left = false;
-        right = false;
-        up = false;
-        down = false;
+        // Không giữ trạng thái di chuyển khi tắt Freecam.
     }
 
     public void changeLookDirection(double x, double y) {
@@ -93,74 +73,58 @@ public class VxFreecam extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Pre event) {
-        if (mc.player == null) return;
+        if (mc.player == null || mc.options == null) return;
 
         prevPos.set(pos);
         prevYaw = yaw;
         prevPitch = pitch;
 
-        Vec3 forwardVec = Vec3.directionFromRotation(0, yaw);
-        Vec3 rightVec = Vec3.directionFromRotation(0, yaw + 90);
+        boolean forward = mc.options.keyUp.isDown();
+        boolean backward = mc.options.keyDown.isDown();
+        boolean left = mc.options.keyLeft.isDown();
+        boolean right = mc.options.keyRight.isDown();
+        boolean up = mc.options.keyJump.isDown();
+        boolean down = mc.options.keyShift.isDown();
+
+        double forwardInput = (forward ? 1.0 : 0.0)
+            - (backward ? 1.0 : 0.0);
+
+        double rightInput = (right ? 1.0 : 0.0)
+            - (left ? 1.0 : 0.0);
+
+        double verticalInput = (up ? 1.0 : 0.0)
+            - (down ? 1.0 : 0.0);
+
+        double length = Math.sqrt(
+            forwardInput * forwardInput +
+            rightInput * rightInput
+        );
+
+        if (length > 0) {
+            forwardInput /= length;
+            rightInput /= length;
+        }
 
         double velocity = speed.get()
             * (mc.options.keySprint.isDown() ? 2.0 : 1.0)
             * 0.2;
 
-        double dx = 0;
-        double dy = 0;
-        double dz = 0;
+        Vec3 forwardVec = Vec3.directionFromRotation(0, yaw);
+        Vec3 rightVec = Vec3.directionFromRotation(0, yaw + 90.0f);
 
-        if (forward) {
-            dx += forwardVec.x * velocity;
-            dz += forwardVec.z * velocity;
-        }
+        double dx = (
+            forwardVec.x * forwardInput +
+            rightVec.x * rightInput
+        ) * velocity;
 
-        if (backward) {
-            dx -= forwardVec.x * velocity;
-            dz -= forwardVec.z * velocity;
-        }
+        double dz = (
+            forwardVec.z * forwardInput +
+            rightVec.z * rightInput
+        ) * velocity;
 
-        if (right) {
-            dx += rightVec.x * velocity;
-            dz += rightVec.z * velocity;
-        }
-
-        if (left) {
-            dx -= rightVec.x * velocity;
-            dz -= rightVec.z * velocity;
-        }
-
-        if (up) dy += velocity;
-        if (down) dy -= velocity;
+        double dy = verticalInput * velocity;
 
         pos.add(dx, dy, dz);
-    }
-
-    @EventHandler
-    private void onKey(KeyEvent event) {
-        if (mc.screen != null) return;
-
-        boolean pressed = event.action != KeyAction.Release;
-
-        if (mc.options.keyUp.matches(event.input)) {
-            forward = pressed;
-            event.cancel();
-        } else if (mc.options.keyDown.matches(event.input)) {
-            backward = pressed;
-            event.cancel();
-        } else if (mc.options.keyLeft.matches(event.input)) {
-            left = pressed;
-            event.cancel();
-        } else if (mc.options.keyRight.matches(event.input)) {
-            right = pressed;
-            event.cancel();
-        } else if (mc.options.keyJump.matches(event.input)) {
-            up = pressed;
-            event.cancel();
-        } else if (mc.options.keyShift.matches(event.input)) {
-            down = pressed;
-            event.cancel();
-        }
     }
 
     @EventHandler
@@ -187,5 +151,4 @@ public class VxFreecam extends Module {
     public float getPitch(float delta) {
         return Mth.rotLerp(delta, prevPitch, pitch);
     }
-            }
-        
+}
