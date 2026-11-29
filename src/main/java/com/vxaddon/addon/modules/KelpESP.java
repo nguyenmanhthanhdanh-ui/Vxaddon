@@ -9,21 +9,18 @@ import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
-import meteordevelopment.meteorclient.utils.render.RenderUtils;
 import meteordevelopment.orbit.EventHandler;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.KelpBlock;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.*;
 
 public class KelpESP extends Module {
-
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgRender = settings.createGroup("Render");
 
@@ -47,10 +44,21 @@ public class KelpESP extends Module {
             .build()
     );
 
+    private final Setting<Integer> distance = sgGeneral.add(
+        new IntSetting.Builder()
+            .name("distance")
+            .defaultValue(8)
+            .min(1)
+            .max(32)
+            .sliderMin(1)
+            .sliderMax(32)
+            .build()
+    );
+
     private final Setting<Integer> scanTick = sgGeneral.add(
         new IntSetting.Builder()
             .name("scan-tick")
-            .description("Ticks between scan batches. Lower is faster.")
+            .description("Ticks between scan batches.")
             .defaultValue(5)
             .min(1)
             .max(20)
@@ -58,10 +66,29 @@ public class KelpESP extends Module {
             .build()
     );
 
+    private final Setting<Integer> scanSpeed = sgGeneral.add(
+        new IntSetting.Builder()
+            .name("scan-speed")
+            .defaultValue(24000)
+            .min(1000)
+            .max(100000)
+            .sliderMin(1000)
+            .sliderMax(50000)
+            .build()
+    );
+
     private final Setting<Boolean> chatFeedback = sgGeneral.add(
         new BoolSetting.Builder()
             .name("chat-feedback")
             .defaultValue(true)
+            .build()
+    );
+
+    private final Setting<Boolean> feedbackSound = sgGeneral.add(
+        new BoolSetting.Builder()
+            .name("feedback-sound")
+            .defaultValue(false)
+            .visible(chatFeedback::get)
             .build()
     );
 
@@ -89,7 +116,6 @@ public class KelpESP extends Module {
     private final Setting<Integer> opacity = sgRender.add(
         new IntSetting.Builder()
             .name("opacity")
-            .description("Controls highlight transparency.")
             .defaultValue(60)
             .min(0)
             .max(255)
@@ -104,17 +130,19 @@ public class KelpESP extends Module {
             .build()
     );
 
-    private static final int BLOCKS_PER_BATCH = 4096;
+    private static final int RESCAN_INTERVAL = 100;
 
     private final Map<ChunkPos, ChunkResult> cache = new HashMap<>();
-    private final Set<ChunkPos> scannedChunks = new HashSet<>();
+    private final Map<ChunkPos, Long> lastScanTime = new HashMap<>();
+
+    private final List<ScanTask> scanQueue = new ArrayList<>();
     private final Set<ChunkPos> queuedChunks = new HashSet<>();
-    private final Queue<ChunkPos> scanQueue = new ArrayDeque<>();
 
-    private ChunkScan currentScan;
-    private ChunkPos lastPlayerChunk;
-    private ClientLevel cachedLevel;
+    private ScanTask currentScan;
 
+    private net.minecraft.client.multiplayer.ClientLevel lastLevel;
+
+    private long worldTick;
     private int tickCounter;
 
     public KelpESP() {
@@ -127,82 +155,136 @@ public class KelpESP extends Module {
 
     @Override
     public void onActivate() {
-        currentScan = null;
-        scanQueue.clear();
-        queuedChunks.clear();
-        lastPlayerChunk = null;
-        tickCounter = 0;
+        clearData();
+        lastLevel = null;
     }
 
     @Override
     public void onDeactivate() {
-        currentScan = null;
-        scanQueue.clear();
-        queuedChunks.clear();
-        lastPlayerChunk = null;
+        clearData();
     }
 
-    private void clearCache() {
+    private void clearData() {
         cache.clear();
-        scannedChunks.clear();
-        queuedChunks.clear();
+        lastScanTime.clear();
         scanQueue.clear();
+        queuedChunks.clear();
 
         currentScan = null;
-        lastPlayerChunk = null;
+        worldTick = 0;
         tickCounter = 0;
     }
 
-    private void addChunk(ChunkPos chunk) {
-        if (scannedChunks.contains(chunk)) return;
-        if (queuedChunks.contains(chunk)) return;
+    private boolean isWithinRange(ChunkPos chunk, ChunkPos center) {
+        int range = distance.get();
 
-        scanQueue.add(chunk);
-        queuedChunks.add(chunk);
+        return Math.abs(chunk.x - center.x) <= range
+            && Math.abs(chunk.z - center.z) <= range;
     }
 
-    private void startNextScan() {
-        if (mc.level == null) return;
+    private long getChunkDistanceSquared(ChunkPos a, ChunkPos b) {
+        long dx = (long) a.x - b.x;
+        long dz = (long) a.z - b.z;
 
-        while (!scanQueue.isEmpty()) {
-            ChunkPos next = scanQueue.poll();
-            queuedChunks.remove(next);
+        return dx * dx + dz * dz;
+    }
 
-            if (scannedChunks.contains(next)) continue;
+    private boolean isChunkLoaded(ChunkPos chunk) {
+        if (mc.level == null) return false;
 
-            LevelChunk chunk = mc.level.getChunkSource()
-                .getChunk(next.x, next.z, false);
+        return mc.level.hasChunkAt(new BlockPos(
+            chunk.getMinBlockX(),
+            mc.level.getMinY(),
+            chunk.getMinBlockZ()
+        ));
+    }
 
-            if (chunk == null) continue;
+    private void removeInvalidChunks(ChunkPos center) {
+        cache.keySet().removeIf(chunk ->
+            !isWithinRange(chunk, center) || !isChunkLoaded(chunk)
+        );
 
-            currentScan = new ChunkScan(
-                next,
+        lastScanTime.keySet().removeIf(chunk ->
+            !isWithinRange(chunk, center) || !isChunkLoaded(chunk)
+        );
+
+        scanQueue.removeIf(task ->
+            !isWithinRange(task.chunk, center) || !isChunkLoaded(task.chunk)
+        );
+
+        queuedChunks.clear();
+
+        for (ScanTask task : scanQueue) {
+            queuedChunks.add(task.chunk);
+        }
+
+        if (currentScan != null &&
+            (!isWithinRange(currentScan.chunk, center)
+                || !isChunkLoaded(currentScan.chunk))) {
+
+            currentScan = null;
+        }
+    }
+
+    private void queueNearbyChunks(ChunkPos center) {
+        int range = distance.get();
+
+        List<ChunkPos> candidates = new ArrayList<>();
+
+        for (int x = -range; x <= range; x++) {
+            for (int z = -range; z <= range; z++) {
+                ChunkPos chunk = new ChunkPos(
+                    center.x + x,
+                    center.z + z
+                );
+
+                if (!isChunkLoaded(chunk)) continue;
+                if (queuedChunks.contains(chunk)) continue;
+
+                if (currentScan != null &&
+                    currentScan.chunk.equals(chunk)) continue;
+
+                long lastScan = lastScanTime.getOrDefault(chunk, -1L);
+
+                if (lastScan != -1L &&
+                    worldTick - lastScan < RESCAN_INTERVAL) continue;
+
+                candidates.add(chunk);
+            }
+        }
+
+        candidates.sort(Comparator.comparingLong(
+            chunk -> getChunkDistanceSquared(chunk, center)
+        ));
+
+        for (ChunkPos chunk : candidates) {
+            if (queuedChunks.contains(chunk)) continue;
+
+            scanQueue.add(new ScanTask(
                 chunk,
                 mc.level.getMinY(),
                 mc.level.getMaxY()
-            );
+            ));
 
-            return;
+            queuedChunks.add(chunk);
         }
     }
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
-        if (mc.level == null || mc.player == null) return;
+        if (mc.player == null || mc.level == null) return;
 
-        if (cachedLevel != mc.level) {
-            cachedLevel = (ClientLevel) mc.level;
-            clearCache();
+        if (lastLevel != mc.level) {
+            clearData();
+            lastLevel = mc.level;
         }
 
-        ChunkPos playerChunk = mc.player.chunkPosition();
+        worldTick++;
 
-        if (lastPlayerChunk == null ||
-            !lastPlayerChunk.equals(playerChunk)) {
+        ChunkPos playerChunk = new ChunkPos(mc.player.blockPosition());
 
-            lastPlayerChunk = playerChunk;
-            addChunk(playerChunk);
-        }
+        removeInvalidChunks(playerChunk);
+        queueNearbyChunks(playerChunk);
 
         tickCounter++;
 
@@ -211,62 +293,69 @@ public class KelpESP extends Module {
         tickCounter = 0;
 
         if (currentScan == null) {
-            startNextScan();
+            startNextScan(playerChunk);
 
             if (currentScan == null) return;
         }
 
-        int budget = BLOCKS_PER_BATCH;
+        int budget = scanSpeed.get();
 
-        BlockPos.MutableBlockPos pos =
-            new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
-        while (budget > 0 &&
-            currentScan.index < currentScan.totalBlocks) {
+        while (budget > 0 && !currentScan.finished()) {
+            BlockPos blockPos = currentScan.nextPosition(pos);
 
-            int index = currentScan.index++;
-
-            int x = index % 16;
-            int z = (index / 16) % 16;
-            int y = index / 256;
-
-            pos.set(
-                currentScan.chunkPos.x * 16 + x,
-                currentScan.minY + y,
-                currentScan.chunkPos.z * 16 + z
-            );
-
-            var state = currentScan.chunk.getBlockState(pos);
-
-            if (state.is(Blocks.KELP) &&
-                state.getValue(KelpBlock.AGE) >= 25) {
-
-                currentScan.count++;
-
-                if (currentScan.firstKelpPos == null) {
-                    currentScan.firstKelpPos = pos.immutable();
-                }
+            if (blockPos != null) {
+                checkKelp(currentScan, blockPos);
             }
 
             budget--;
         }
 
-        if (currentScan.index >= currentScan.totalBlocks) {
+        if (currentScan.finished()) {
             finishScan();
+        }
+    }
+
+    private void startNextScan(ChunkPos center) {
+        scanQueue.sort(Comparator.comparingLong(
+            task -> getChunkDistanceSquared(task.chunk, center)
+        ));
+
+        while (!scanQueue.isEmpty()) {
+            ScanTask task = scanQueue.remove(0);
+            queuedChunks.remove(task.chunk);
+
+            if (!isChunkLoaded(task.chunk)) continue;
+
+            currentScan = task;
+            return;
+        }
+    }
+
+    private void checkKelp(ScanTask task, BlockPos pos) {
+        var state = mc.level.getBlockState(pos);
+
+        if (state.is(Blocks.KELP) &&
+            state.getValue(KelpBlock.AGE) >= 25) {
+
+            task.count++;
+
+            if (task.firstKelpPos == null) {
+                task.firstKelpPos = pos.immutable();
+            }
         }
     }
 
     private void finishScan() {
         if (currentScan == null) return;
 
-        ChunkPos chunk = currentScan.chunkPos;
+        ChunkPos chunk = currentScan.chunk;
         int count = currentScan.count;
 
-        scannedChunks.add(chunk);
+        ChunkResult previous = cache.get(chunk);
 
-        if (count >= minKelp.get() &&
-            count <= maxKelp.get()) {
-
+        if (count >= minKelp.get() && count <= maxKelp.get()) {
             ChunkResult result = new ChunkResult(
                 count,
                 currentScan.firstKelpPos
@@ -274,73 +363,70 @@ public class KelpESP extends Module {
 
             cache.put(chunk, result);
 
-            if (chatFeedback.get() && mc.player != null) {
-                mc.player.displayClientMessage(
-                    Component.literal(
-                        "[VX KelpESP] Kelp: " + count +
-                        " | Chunk: X: " + chunk.x +
-                        ", Z: " + chunk.z
-                    ),
-                    false
+            boolean changed = previous == null
+                || previous.firstKelpPos == null
+                || previous.count != count;
+
+            if (changed && chatFeedback.get() && mc.player != null) {
+                info("Kelp: %d | Chunk: X:%d Z:%d",
+                    count,
+                    chunk.x,
+                    chunk.z
                 );
+
+                if (feedbackSound.get()) {
+                    mc.player.playSound(
+                        SoundEvents.NOTE_BLOCK_PLING.value(),
+                        0.8f,
+                        1.4f
+                    );
+                }
             }
         } else {
-            cache.put(
-                chunk,
-                new ChunkResult(count, null)
-            );
+            cache.remove(chunk);
         }
 
+        lastScanTime.put(chunk, worldTick);
         currentScan = null;
     }
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        if (mc.level == null || mc.player == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         SettingColor base = color.get();
 
-        SettingColor c = new SettingColor(
+        SettingColor fill = new SettingColor(
             base.r,
             base.g,
             base.b,
             opacity.get()
         );
 
-        SettingColor tracerColor = new SettingColor(
-            base.r,
-            base.g,
-            base.b,
-            255
-        );
+        Vec3 camera = mc.gameRenderer.getMainCamera().position();
 
-        for (Map.Entry<ChunkPos, ChunkResult> entry :
-            cache.entrySet()) {
+        ChunkPos playerChunk = new ChunkPos(mc.player.blockPosition());
 
+        for (Map.Entry<ChunkPos, ChunkResult> entry : cache.entrySet()) {
             ChunkPos chunk = entry.getKey();
             ChunkResult result = entry.getValue();
 
-            if (result == null ||
-                result.firstKelpPos == null) continue;
+            if (!isWithinRange(chunk, playerChunk)) continue;
+            if (!isChunkLoaded(chunk)) continue;
+            if (result.firstKelpPos == null) continue;
 
             if (result.count < minKelp.get() ||
                 result.count > maxKelp.get()) continue;
 
-            if (!mc.level.hasChunk(chunk.x, chunk.z)) continue;
-
-            double x1 = chunk.getMinBlockX();
-            double z1 = chunk.getMinBlockZ();
-
-            double x2 = x1 + 16;
-            double z2 = z1 + 16;
-
+            double x = chunk.getMinBlockX();
+            double z = chunk.getMinBlockZ();
             double y = result.firstKelpPos.getY() + 0.02;
 
             if (showChunk.get()) {
                 event.renderer.box(
-                    x1, y, z1,
-                    x2, y + 0.02, z2,
-                    c, c,
+                    x, y, z,
+                    x + 16, y + 0.02, z + 16,
+                    fill, base,
                     shapeMode.get(),
                     0
                 );
@@ -348,22 +434,20 @@ public class KelpESP extends Module {
 
             if (tracers.get()) {
                 event.renderer.line(
-                    RenderUtils.center.x,
-                    RenderUtils.center.y,
-                    RenderUtils.center.z,
-                    x1 + 8,
+                    camera.x,
+                    camera.y,
+                    camera.z,
+                    x + 8,
                     y,
-                    z1 + 8,
-                    tracerColor
+                    z + 8,
+                    base
                 );
             }
         }
     }
 
-    private static class ChunkScan {
-        private final ChunkPos chunkPos;
-        private final LevelChunk chunk;
-
+    private static class ScanTask {
+        private final ChunkPos chunk;
         private final int minY;
         private final int totalBlocks;
 
@@ -372,16 +456,35 @@ public class KelpESP extends Module {
 
         private BlockPos firstKelpPos;
 
-        private ChunkScan(
-            ChunkPos chunkPos,
-            LevelChunk chunk,
-            int minY,
-            int maxY
-        ) {
-            this.chunkPos = chunkPos;
+        private ScanTask(ChunkPos chunk, int minY, int maxY) {
             this.chunk = chunk;
             this.minY = minY;
             this.totalBlocks = 16 * 16 * (maxY - minY);
+        }
+
+        private boolean finished() {
+            return index >= totalBlocks;
+        }
+
+        private BlockPos nextPosition(BlockPos.MutableBlockPos pos) {
+            if (finished()) return null;
+
+            int yIndex = index / 256;
+            int column = index % 256;
+
+            int x = column % 16;
+            int z = column / 16;
+            int y = minY + yIndex;
+
+            index++;
+
+            pos.set(
+                chunk.getMinBlockX() + x,
+                y,
+                chunk.getMinBlockZ() + z
+            );
+
+            return pos;
         }
     }
 
@@ -394,4 +497,5 @@ public class KelpESP extends Module {
             this.firstKelpPos = firstKelpPos;
         }
     }
-        }
+                        }
+                      
