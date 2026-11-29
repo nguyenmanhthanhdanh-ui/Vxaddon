@@ -1,7 +1,7 @@
 
 package com.vxaddon.addon.mixin;
 
-import com.vxaddon.addon.modules.VXFreecam;
+import com.vxaddon.addon.modules.VxFreecam;
 
 import meteordevelopment.meteorclient.systems.modules.Modules;
 
@@ -25,7 +25,7 @@ public abstract class CameraMixin {
     private void vxaddon$updateFreecam(
         CallbackInfo ci
     ) {
-        VXFreecam freecam = Modules.get().get(VXFreecam.class);
+        VxFreecam freecam = Modules.get().get(VxFreecam.class);
 
         if (freecam == null || !freecam.isActive()) return;
 
