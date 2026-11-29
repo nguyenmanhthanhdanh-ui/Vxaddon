@@ -1,6 +1,6 @@
 
 [versions]
-mod-version = "0.1.4beta1.21.11"
+mod-version = "0.1.4plus1.21.11"
 
 # Java
 jdk = "21"
