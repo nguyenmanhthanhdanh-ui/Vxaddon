@@ -8,13 +8,13 @@ import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.events.world.ChunkOcclusionEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
 import meteordevelopment.orbit.EventHandler;
 
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 import org.joml.Vector3d;
-import org.lwjgl.glfw.GLFW;
 
 public class VxFreecam extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
@@ -93,6 +93,8 @@ public class VxFreecam extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Pre event) {
+        if (mc.player == null) return;
+
         prevPos.set(pos);
         prevYaw = yaw;
         prevPitch = pitch;
@@ -138,7 +140,7 @@ public class VxFreecam extends Module {
     private void onKey(KeyEvent event) {
         if (mc.screen != null) return;
 
-        boolean pressed = event.action != GLFW.GLFW_RELEASE;
+        boolean pressed = event.action != KeyAction.Release;
 
         if (mc.options.keyUp.matches(event.input)) {
             forward = pressed;
@@ -185,5 +187,5 @@ public class VxFreecam extends Module {
     public float getPitch(float delta) {
         return Mth.rotLerp(delta, prevPitch, pitch);
     }
-    }
-            
+            }
+        
