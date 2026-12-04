@@ -11,6 +11,7 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
@@ -28,6 +29,8 @@ public class SusChunkFinder extends Module {
 
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgRender = settings.createGroup("Render");
+
+    // Detection settings
 
     private final Setting<Boolean> amethyst = sgGeneral.add(
         new BoolSetting.Builder()
@@ -57,7 +60,6 @@ public class SusChunkFinder extends Module {
             .build()
     );
 
-    // Độ dài Vine liên tiếp tối thiểu để được nhận diện.
     private final Setting<Integer> vineLength = sgGeneral.add(
         new IntSetting.Builder()
             .name("vine-length")
@@ -133,6 +135,8 @@ public class SusChunkFinder extends Module {
             .build()
     );
 
+    // Render settings
+
     private final Setting<Boolean> showChunk = sgRender.add(
         new BoolSetting.Builder()
             .name("show-chunk")
@@ -186,13 +190,15 @@ public class SusChunkFinder extends Module {
             .build()
     );
 
+    // Scan data
+
     private final Map<ChunkPos, Detection> cache = new HashMap<>();
     private final Map<ChunkPos, Long> lastScanTime = new HashMap<>();
 
     private final List<ScanTask> scanQueue = new ArrayList<>();
     private final Set<ChunkPos> queuedChunks = new HashSet<>();
 
-    private net.minecraft.client.multiplayer.ClientLevel lastLevel;
+    private ClientLevel lastLevel;
     private int lastSettingsHash = Integer.MIN_VALUE;
     private long worldTick;
 
@@ -215,6 +221,7 @@ public class SusChunkFinder extends Module {
     @Override
     public void onDeactivate() {
         clearAllData();
+        lastLevel = null;
     }
 
     private void clearAllData() {
@@ -237,6 +244,8 @@ public class SusChunkFinder extends Module {
         );
     }
 
+    // Tick
+
     @EventHandler
     private void onTick(TickEvent.Post event) {
         if (mc.player == null || mc.level == null) return;
@@ -256,13 +265,17 @@ public class SusChunkFinder extends Module {
             lastSettingsHash = settingsHash;
         }
 
-        ChunkPos playerChunk = new ChunkPos(mc.player.blockPosition());
+        ChunkPos playerChunk = new ChunkPos(
+            mc.player.blockPosition()
+        );
 
         removeChunksOutsideRange(playerChunk);
         removeUnloadedChunks();
         queueNearbyChunks(playerChunk);
         scanLoadedChunks(playerChunk);
     }
+
+    // Chunk range
 
     private boolean isWithinRange(ChunkPos chunk, ChunkPos center) {
         int range = distance.get();
@@ -318,8 +331,23 @@ public class SusChunkFinder extends Module {
         }
     }
 
+    private boolean isChunkLoaded(ChunkPos pos) {
+        if (mc.level == null) return false;
+
+        return mc.level.hasChunkAt(
+            new BlockPos(
+                pos.getMinBlockX(),
+                mc.level.getMinY(),
+                pos.getMinBlockZ()
+            )
+        );
+    }
+
+    // Queue
+
     private void queueNearbyChunks(ChunkPos center) {
         int range = distance.get();
+
         List<ChunkPos> candidates = new ArrayList<>();
 
         for (int x = -range; x <= range; x++) {
@@ -334,8 +362,10 @@ public class SusChunkFinder extends Module {
 
                 Long lastScan = lastScanTime.get(pos);
 
-                if (lastScan != null
-                    && worldTick - lastScan < RESCAN_INTERVAL) {
+                if (
+                    lastScan != null
+                        && worldTick - lastScan < RESCAN_INTERVAL
+                ) {
                     continue;
                 }
 
@@ -364,17 +394,7 @@ public class SusChunkFinder extends Module {
         }
     }
 
-    private boolean isChunkLoaded(ChunkPos pos) {
-        if (mc.level == null) return false;
-
-        return mc.level.hasChunkAt(
-            new BlockPos(
-                pos.getMinBlockX(),
-                mc.level.getMinY(),
-                pos.getMinBlockZ()
-            )
-        );
-    }
+    // Scanner
 
     private void scanLoadedChunks(ChunkPos playerChunk) {
         int budget = scanSpeed.get();
@@ -420,11 +440,12 @@ public class SusChunkFinder extends Module {
         }
     }
 
+    // Detection result
+
     private void finishScan(ScanTask task) {
         Detection previous = cache.get(task.chunk);
         Detection detection = task.finish(sensitivity.get());
 
-        // Chỉ báo Kelp khi số lượng tăng so với lần quét trước.
         boolean kelpGrowth = kelp.get()
             && previous != null
             && detection.kelpCount > previous.kelpCount;
@@ -474,6 +495,8 @@ public class SusChunkFinder extends Module {
         }
     }
 
+    // Block checks
+
     private void checkBlock(ScanTask task, BlockPos pos) {
         BlockState state = mc.level.getBlockState(pos);
 
@@ -495,7 +518,7 @@ public class SusChunkFinder extends Module {
                 BeehiveBlock.HONEY_LEVEL
             );
 
-            if (honeyLevel >= 1 && honeyLevel <= 5) {
+            if (honeyLevel == 5) {
                 task.add("Bee Nest", pos);
             }
         }
@@ -527,13 +550,12 @@ public class SusChunkFinder extends Module {
         }
     }
 
-    // Kiểm tra chuỗi Vine liên tiếp theo chiều dọc.
-    // Đếm cả phía trên và phía dưới vị trí đang kiểm tra.
+    // Vine detection
+
     private boolean isLongVine(BlockPos pos) {
         int length = 1;
         int requiredLength = vineLength.get();
 
-        // Đếm xuống dưới.
         for (int y = 1; y < requiredLength; y++) {
             BlockPos check = pos.below(y);
 
@@ -544,7 +566,6 @@ public class SusChunkFinder extends Module {
             length++;
         }
 
-        // Đếm lên trên.
         for (int y = 1; y < requiredLength; y++) {
             BlockPos check = pos.above(y);
 
@@ -558,6 +579,8 @@ public class SusChunkFinder extends Module {
         return length >= requiredLength;
     }
 
+    // Storage detection
+
     private boolean isStorage(BlockState state) {
         Block block = state.getBlock();
 
@@ -567,6 +590,8 @@ public class SusChunkFinder extends Module {
             || state.is(Blocks.ENDER_CHEST)
             || block instanceof ShulkerBoxBlock;
     }
+
+    // Terrain detection
 
     private boolean isSuspiciousTerrain(BlockState state) {
         return state.is(Blocks.COBBLESTONE)
@@ -591,6 +616,8 @@ public class SusChunkFinder extends Module {
             || state.is(Blocks.RAIL)
             || state.is(Blocks.POWERED_RAIL);
     }
+
+    // Feedback
 
     private void sendFeedback(List<Found> findings) {
         if (!chatFeedback.get() || findings.isEmpty()) return;
@@ -617,6 +644,8 @@ public class SusChunkFinder extends Module {
             1.4f
         );
     }
+
+    // Rendering
 
     @EventHandler
     private void onRender(Render3DEvent event) {
@@ -676,6 +705,8 @@ public class SusChunkFinder extends Module {
         }
     }
 
+    // Detection data
+
     private static class Detection {
         private final List<Found> found = new ArrayList<>();
 
@@ -716,14 +747,11 @@ public class SusChunkFinder extends Module {
         }
     }
 
+    // Scan task
+
     private static class ScanTask {
         private final ChunkPos chunk;
         private final int minY;
         private final int maxY;
 
-        private int index = 0;
-
-        private final Map<String, Integer> counts =
-            new LinkedHashMap<>();
-
-        private
+ 
