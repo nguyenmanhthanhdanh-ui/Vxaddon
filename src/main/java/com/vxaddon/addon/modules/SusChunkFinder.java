@@ -748,10 +748,82 @@ public class SusChunkFinder extends Module {
     }
 
     // Scan task
-
+    
     private static class ScanTask {
         private final ChunkPos chunk;
         private final int minY;
         private final int maxY;
+
+        private int index;
+
+        private final Map<String, Integer> counts = new LinkedHashMap<>();
+        private final Map<String, BlockPos> firstPositions = new LinkedHashMap<>();
+
+        private int kelpCount;
+        private BlockPos firstKelpPos;
+
+        private ScanTask(ChunkPos chunk, int minY, int maxY) {
+            this.chunk = chunk;
+            this.minY = minY;
+            this.maxY = maxY;
+            this.index = 0;
+        }
+
+        private boolean finished() {
+            return index >= 256 * (maxY - minY);
+        }
+
+        private BlockPos nextPosition() {
+            if (finished()) return null;
+
+            int localX = index % 16;
+            int localZ = (index / 16) % 16;
+            int y = minY + index / 256;
+
+            index++;
+
+            return new BlockPos(
+                chunk.getMinBlockX() + localX,
+                y,
+                chunk.getMinBlockZ() + localZ
+            );
+        }
+
+        private void add(String name, BlockPos pos) {
+            counts.merge(name, 1, Integer::sum);
+            firstPositions.putIfAbsent(name, pos.immutable());
+        }
+
+        private void addKelp(BlockPos pos) {
+            kelpCount++;
+
+            if (firstKelpPos == null) {
+                firstKelpPos = pos.immutable();
+            }
+        }
+
+        private Detection finish(int sensitivity) {
+            Detection detection = new Detection();
+
+            detection.kelpCount = kelpCount;
+            detection.firstKelpPos = firstKelpPos;
+
+            for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+                if (entry.getValue() >= sensitivity) {
+                    BlockPos pos = firstPositions.get(entry.getKey());
+
+                    if (pos != null) {
+                        detection.found.add(
+                            new Found(entry.getKey(), pos)
+                        );
+                    }
+                }
+            }
+
+            return detection;
+        }
+    }
+}
+
 
  
