@@ -22,8 +22,21 @@ public class DetectionResult {
         results.get(type).add(pos.immutable());
     }
 
+    // API tương thích với VxDebugRenderer và VxDebugScanner
+    public Set<DetectionType> getTypes() {
+        return results.keySet();
+    }
+
+    public Set<BlockPos> getPositions(DetectionType type) {
+        return get(type);
+    }
+
+    public int getTotalCount() {
+        return size();
+    }
+
     public Set<BlockPos> get(DetectionType type) {
-        return results.get(type);
+        return results.getOrDefault(type, Set.of());
     }
 
     public Map<DetectionType, Set<BlockPos>> getAll() {
@@ -31,18 +44,15 @@ public class DetectionResult {
     }
 
     public boolean isEmpty() {
-        for (Set<BlockPos> positions : results.values()) {
-            if (!positions.isEmpty()) return false;
-        }
-        return true;
+        return size() == 0;
     }
 
     public int size() {
-        int size = 0;
+        int count = 0;
         for (Set<BlockPos> positions : results.values()) {
-            size += positions.size();
+            count += positions.size();
         }
-        return size;
+        return count;
     }
 
     public void clear() {
@@ -55,7 +65,7 @@ public class DetectionResult {
         if (other == null) return;
 
         for (DetectionType type : DetectionType.values()) {
-            results.get(type).addAll(other.get(type));
+            results.get(type).addAll(other.getPositions(type));
         }
     }
 
