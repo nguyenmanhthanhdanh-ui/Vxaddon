@@ -11,10 +11,12 @@ import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 
 import net.minecraft.world.level.ChunkPos;
+
+import java.util.HashSet;
+import java.util.Set;
 
 public class VxDebug extends Module {
     private final VxDebugScanner scanner = new VxDebugScanner();
@@ -56,17 +58,20 @@ public class VxDebug extends Module {
         if (mc.level == null || mc.player == null) return;
 
         ChunkPos center = mc.player.chunkPosition();
+        Set<Long> activeChunks = new HashSet<>();
 
         for (int x = -4; x <= 4; x++) {
             for (int z = -4; z <= 4; z++) {
                 ChunkPos chunk = new ChunkPos(center.x + x, center.z + z);
 
-                if (mc.level.hasChunk(chunk.x, chunk.z)) {
-                    scanner.queueChunk(chunk);
-                }
+                if (!mc.level.hasChunk(chunk.x, chunk.z)) continue;
+
+                activeChunks.add(chunk.toLong());
+                scanner.queueChunk(chunk);
             }
         }
 
+        scanner.getCache().removeOutside(activeChunks);
         scanner.tick(mc.level);
     }
 
