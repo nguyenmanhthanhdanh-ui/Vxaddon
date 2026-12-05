@@ -22,6 +22,21 @@ public class VxDebug extends Module {
     private final VxDebugScanner scanner = new VxDebugScanner();
     private final VxDebugRenderer renderer = new VxDebugRenderer();
 
+    // Scan
+    private final SettingGroup sgScan = settings.createGroup("Scan");
+
+    private final Setting<Integer> scanDistance = sgScan.add(
+        new IntSetting.Builder()
+            .name("scan-distance")
+            .description("Khoảng cách quét tính theo chunk.")
+            .defaultValue(4)
+            .min(1)
+            .max(16)
+            .sliderMax(16)
+            .build()
+    );
+
+    // Render
     private final SettingGroup sgRender = settings.createGroup("Render");
 
     private final Setting<Boolean> tracers = sgRender.add(
@@ -39,8 +54,11 @@ public class VxDebug extends Module {
     );
 
     public VxDebug() {
-        super(VxAddon.CATEGORY, "vx-debug",
-            "Detects loaded-world features and players.");
+        super(
+            VxAddon.CATEGORY,
+            "vx-debug",
+            "Advanced world debug and ESP module."
+        );
     }
 
     @Override
@@ -60,9 +78,14 @@ public class VxDebug extends Module {
         ChunkPos center = mc.player.chunkPosition();
         Set<Long> activeChunks = new HashSet<>();
 
-        for (int x = -4; x <= 4; x++) {
-            for (int z = -4; z <= 4; z++) {
-                ChunkPos chunk = new ChunkPos(center.x + x, center.z + z);
+        int distance = scanDistance.get();
+
+        for (int x = -distance; x <= distance; x++) {
+            for (int z = -distance; z <= distance; z++) {
+                ChunkPos chunk = new ChunkPos(
+                    center.x + x,
+                    center.z + z
+                );
 
                 if (!mc.level.hasChunk(chunk.x, chunk.z)) continue;
 
@@ -80,10 +103,14 @@ public class VxDebug extends Module {
         if (mc.level == null || mc.player == null) return;
 
         ChunkPos center = mc.player.chunkPosition();
+        int distance = scanDistance.get();
 
-        for (int x = -4; x <= 4; x++) {
-            for (int z = -4; z <= 4; z++) {
-                ChunkPos chunk = new ChunkPos(center.x + x, center.z + z);
+        for (int x = -distance; x <= distance; x++) {
+            for (int z = -distance; z <= distance; z++) {
+                ChunkPos chunk = new ChunkPos(
+                    center.x + x,
+                    center.z + z
+                );
 
                 if (!mc.level.hasChunk(chunk.x, chunk.z)) continue;
 
