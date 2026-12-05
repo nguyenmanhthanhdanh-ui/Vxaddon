@@ -17,9 +17,6 @@ import net.minecraft.world.phys.AABB;
 import java.util.*;
 
 public class VxDebugScanner {
-    // Ngân sách quét mỗi tick: chế độ Balanced.
-    private static final int BLOCKS_PER_TICK = 4096;
-
     private final ChunkCache cache = new ChunkCache();
     private final Queue<ScanTask> queue = new ArrayDeque<>();
     private final Set<Long> queued = new HashSet<>();
@@ -30,17 +27,16 @@ public class VxDebugScanner {
         if (chunk == null) return;
 
         long key = chunk.toLong();
-
         if (cache.contains(chunk) || queued.contains(key)) return;
 
         queue.add(new ScanTask(chunk));
         queued.add(key);
     }
 
-    public void tick(Level world) {
+    public void tick(Level world, int blocksPerTick) {
         if (world == null) return;
 
-        int budget = BLOCKS_PER_TICK;
+        int budget = Math.max(1, blocksPerTick);
 
         while (budget > 0 && !queue.isEmpty()) {
             ScanTask task = queue.peek();
@@ -77,13 +73,10 @@ public class VxDebugScanner {
         DetectionResult current,
         ChunkPos chunk
     ) {
-        if (current == null) return;
-
-        if (old == null || old.isEmpty()) {
-            if (!current.isEmpty()) {
-                alerts.add("VxDebug: Phát hiện mới tại chunk "
-                    + chunk.x + ", " + chunk.z
-                    + " (" + current.getTotalCount() + " vị trí)");
+        if (old == null || current == null) {
+            if (current != null && !current.isEmpty()) {
+                alerts.add("VxDebug: New detection in chunk "
+                    + chunk.x + ", " + chunk.z);
             }
             return;
         }
@@ -97,22 +90,16 @@ public class VxDebugScanner {
             int added = 0;
             int removed = 0;
 
-            for (BlockPos pos : after) {
-                if (!before.contains(pos)) added++;
-            }
-
-            for (BlockPos pos : before) {
-                if (!after.contains(pos)) removed++;
-            }
+            for (BlockPos pos : after) if (!before.contains(pos)) added++;
+            for (BlockPos pos : before) if (!after.contains(pos)) removed++;
 
             if (added > 0) changes.add("+" + added + " " + type);
             if (removed > 0) changes.add("-" + removed + " " + type);
         }
 
         if (!changes.isEmpty()) {
-            alerts.add("VxDebug: Chunk "
-                + chunk.x + ", " + chunk.z
-                + " thay đổi: " + String.join(", ", changes));
+            alerts.add("VxDebug: Chunk " + chunk.x + ", " + chunk.z
+                + " changed: " + String.join(", ", changes));
         }
 
         while (alerts.size() > 100) alerts.poll();
@@ -131,16 +118,14 @@ public class VxDebugScanner {
             if (activeChunks.contains(key)) continue;
 
             ChunkPos chunk = new ChunkPos(key);
-            DetectionResult result = cache.get(chunk);
+            DetectionResult old = cache.get(chunk);
 
-            if (result != null) previous.put(key, result.copy());
-
+            if (old != null) previous.put(key, old.copy());
             cache.remove(chunk);
         }
 
         queue.removeIf(task -> {
             if (activeChunks.contains(task.chunk.toLong())) return false;
-
             queued.remove(task.chunk.toLong());
             return true;
         });
@@ -161,16 +146,8 @@ public class VxDebugScanner {
         if (old != null) previous.put(key, old.copy());
 
         cache.remove(chunk);
-        queued.remove(key);
         queue.removeIf(task -> task.chunk.equals(chunk));
-    }
-
-    public void clear() {
-        cache.clear();
-        queue.clear();
-        queued.clear();
-        previous.clear();
-        alerts.clear();
+        queued.remove(key);
     }
 
     public DetectionResult getResult(ChunkPos chunk) {
@@ -181,12 +158,19 @@ public class VxDebugScanner {
         return cache;
     }
 
+    public void clear() {
+        cache.clear();
+        queue.clear();
+        queued.clear();
+        previous.clear();
+        alerts.clear();
+    }
+
     private static class ScanTask {
         private final ChunkPos chunk;
         private final int minY;
         private final int maxY;
         private final DetectionResult result = new DetectionResult();
-
         private int index;
 
         private ScanTask(ChunkPos chunk) {
@@ -231,30 +215,23 @@ public class VxDebugScanner {
         }
 
         private void scanEntities(Level world) {
-            int minX = chunk.getMinBlockX();
-            int minZ = chunk.getMinBlockZ();
-
             AABB area = new AABB(
-                minX, world.getMinY(), minZ,
-                minX + 16, world.getMaxY(), minZ + 16
+                chunk.getMinBlockX(), world.getMinY(), chunk.getMinBlockZ(),
+                chunk.getMinBlockX() + 16, world.getMaxY(),
+                chunk.getMinBlockZ() + 16
             );
 
             for (Entity entity : world.getEntitiesOfClass(Entity.class, area)) {
                 EntityType<?> type = entity.getType();
 
-                if (type == EntityType.LLAMA
-                    || type == EntityType.TRADER_LLAMA) {
-                    result.add(
-                        DetectionType.LLAMA,
-                        BlockPos.containing(entity.position())
-                    );
+                if (type == EntityType.LLAMA || type == EntityType.TRADER_LLAMA) {
+                    result.add(DetectionType.LLAMA,
+                        BlockPos.containing(entity.position()));
                 }
 
                 if (type == EntityType.PILLAGER) {
-                    result.add(
-                        DetectionType.PILLAGER,
-                        BlockPos.containing(entity.position())
-                    );
+                    result.add(DetectionType.PILLAGER,
+                        BlockPos.containing(entity.position()));
                 }
             }
         }
@@ -263,4 +240,4 @@ public class VxDebugScanner {
             return index >= 256 * (maxY - minY);
         }
     }
-                }
+}
