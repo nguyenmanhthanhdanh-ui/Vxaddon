@@ -1,9 +1,7 @@
 package com.vxaddon.addon.modules.vxdebug.data;
 
 import net.minecraft.world.level.ChunkPos;
-
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 public class ChunkCache {
     private final Map<Long, DetectionResult> cache = new HashMap<>();
@@ -22,6 +20,14 @@ public class ChunkCache {
 
     public void remove(ChunkPos chunk) {
         cache.remove(chunk.toLong());
+    }
+
+    public void removeOutside(Set<Long> activeChunks) {
+        cache.keySet().removeIf(key -> !activeChunks.contains(key));
+    }
+
+    public Set<Long> getCachedChunks() {
+        return new HashSet<>(cache.keySet());
     }
 
     public void clear() {
