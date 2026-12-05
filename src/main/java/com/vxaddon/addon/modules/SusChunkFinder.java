@@ -65,7 +65,7 @@ public class SusChunkFinder extends Module {
             .name("vine-length")
             .description("Minimum connected vertical vine length.")
             .defaultValue(28)
-            .min(3)
+            .min(28)
             .max(64)
             .sliderMin(3)
             .sliderMax(64)
