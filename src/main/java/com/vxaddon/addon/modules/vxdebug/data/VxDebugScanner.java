@@ -1,3 +1,4 @@
+
 package com.vxaddon.addon.modules.vxdebug.scanner;
 
 import com.vxaddon.addon.modules.vxdebug.data.ChunkCache;
@@ -5,10 +6,13 @@ import com.vxaddon.addon.modules.vxdebug.data.DetectionResult;
 import com.vxaddon.addon.modules.vxdebug.data.DetectionType;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BeehiveBlock;
+import net.minecraft.world.phys.AABB;
 
 import java.util.*;
 
@@ -44,7 +48,9 @@ public class VxDebugScanner {
             budget -= used;
 
             if (task.finished()) {
+                task.scanEntities(world);
                 cache.update(task.chunk, task.result);
+
                 queue.poll();
                 queued.remove(task.chunk.toLong());
             } else if (used == 0) {
@@ -75,15 +81,14 @@ public class VxDebugScanner {
 
     private static class ScanTask {
         private final ChunkPos chunk;
-        private final int minY;
-        private final int maxY;
+        private final int minY = -64;
+        private final int maxY = 320;
         private final DetectionResult result = new DetectionResult();
+
         private int index;
 
         private ScanTask(ChunkPos chunk) {
             this.chunk = chunk;
-            this.minY = -64;
-            this.maxY = 320;
         }
 
         private int scan(Level world, int budget) {
@@ -115,6 +120,35 @@ public class VxDebugScanner {
             }
 
             return used;
+        }
+
+        private void scanEntities(Level world) {
+            int minX = chunk.getMinBlockX();
+            int minZ = chunk.getMinBlockZ();
+
+            AABB area = new AABB(
+                minX, world.getMinY(), minZ,
+                minX + 16, world.getMaxY(), minZ + 16
+            );
+
+            for (Entity entity : world.getEntitiesOfClass(Entity.class, area)) {
+                EntityType<?> type = entity.getType();
+
+                if (type == EntityType.LLAMA ||
+                    type == EntityType.TRADER_LLAMA) {
+                    result.add(
+                        DetectionType.LLAMA,
+                        BlockPos.containing(entity.position())
+                    );
+                }
+
+                if (type == EntityType.PILLAGER) {
+                    result.add(
+                        DetectionType.PILLAGER,
+                        BlockPos.containing(entity.position())
+                    );
+                }
+            }
         }
 
         private boolean finished() {
