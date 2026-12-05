@@ -27,55 +27,64 @@ public class VxDebug extends Module {
     private final SettingGroup sgScan = settings.createGroup("Scan");
     private final SettingGroup sgVine = settings.createGroup("Vine ESP");
     private final SettingGroup sgKelp = settings.createGroup("Kelp ESP");
-    private final SettingGroup sgBeehive = settings.createGroup("Beehive ESP");
+    private final SettingGroup sgBee = settings.createGroup("Beehive ESP");
     private final SettingGroup sgLlama = settings.createGroup("Llama ESP");
     private final SettingGroup sgPillager = settings.createGroup("Pillager ESP");
     private final SettingGroup sgDripstone = settings.createGroup("Dripstone ESP");
+    private final SettingGroup sgAlert = settings.createGroup("Alert");
 
-    private final Setting<Integer> scanDistance = sgScan.add(
-        new IntSetting.Builder()
-            .name("scan-distance")
-            .defaultValue(4)
-            .min(1)
-            .max(16)
-            .sliderMax(16)
-            .build()
+    private final Setting<Integer> distance = sgScan.add(
+        new IntSetting.Builder().name("scan-distance")
+            .defaultValue(4).min(1).max(16).sliderMax(16).build()
     );
 
-    private final Setting<Boolean> vine = bool(sgVine, "enabled", true);
+    private final Setting<Integer> budget = sgScan.add(
+        new IntSetting.Builder().name("blocks-per-tick")
+            .defaultValue(4096).min(512).max(16384).sliderMax(8192).build()
+    );
+
+    private final Setting<Boolean> vineEnabled = bool(sgVine, "enabled", true);
     private final Setting<SettingColor> vineColor = color(sgVine, "color", 0, 255, 0);
     private final Setting<Boolean> vineTracer = bool(sgVine, "tracers", true);
+    private final Setting<ShapeMode> vineShape = shape(sgVine);
 
-    private final Setting<Boolean> kelp = bool(sgKelp, "enabled", true);
+    private final Setting<Boolean> kelpEnabled = bool(sgKelp, "enabled", true);
     private final Setting<SettingColor> kelpColor = color(sgKelp, "color", 0, 200, 255);
     private final Setting<Boolean> kelpTracer = bool(sgKelp, "tracers", true);
+    private final Setting<ShapeMode> kelpShape = shape(sgKelp);
 
-    private final Setting<Boolean> beehive = bool(sgBeehive, "enabled", true);
-    private final Setting<SettingColor> beehiveColor = color(sgBeehive, "color", 255, 180, 0);
-    private final Setting<Boolean> beehiveTracer = bool(sgBeehive, "tracers", true);
+    private final Setting<Boolean> beeEnabled = bool(sgBee, "enabled", true);
+    private final Setting<SettingColor> beeColor = color(sgBee, "color", 255, 180, 0);
+    private final Setting<Boolean> beeTracer = bool(sgBee, "tracers", true);
+    private final Setting<ShapeMode> beeShape = shape(sgBee);
 
-    private final Setting<Boolean> llama = bool(sgLlama, "enabled", true);
+    private final Setting<Boolean> llamaEnabled = bool(sgLlama, "enabled", true);
     private final Setting<SettingColor> llamaColor = color(sgLlama, "color", 255, 255, 255);
     private final Setting<Boolean> llamaTracer = bool(sgLlama, "tracers", true);
+    private final Setting<ShapeMode> llamaShape = shape(sgLlama);
 
-    private final Setting<Boolean> pillager = bool(sgPillager, "enabled", true);
+    private final Setting<Boolean> pillagerEnabled = bool(sgPillager, "enabled", true);
     private final Setting<SettingColor> pillagerColor = color(sgPillager, "color", 255, 0, 0);
     private final Setting<Boolean> pillagerTracer = bool(sgPillager, "tracers", true);
+    private final Setting<ShapeMode> pillagerShape = shape(sgPillager);
 
-    private final Setting<Boolean> dripstone = bool(sgDripstone, "enabled", true);
-    private final Setting<SettingColor> dripstoneColor = color(sgDripstone, "color", 180, 100, 255);
-    private final Setting<Boolean> dripstoneTracer = bool(sgDripstone, "tracers", true);
+    private final Setting<Boolean> dripEnabled = bool(sgDripstone, "enabled", true);
+    private final Setting<SettingColor> dripColor = color(sgDripstone, "color", 180, 100, 255);
+    private final Setting<Boolean> dripTracer = bool(sgDripstone, "tracers", true);
+    private final Setting<ShapeMode> dripShape = shape(sgDripstone);
+
+    private final Setting<Boolean> alerts = sgAlert.add(
+        new BoolSetting.Builder().name("alerts").defaultValue(true).build()
+    );
 
     public VxDebug() {
         super(VxAddon.CATEGORY, "vx-debug",
-            "Advanced world debug and ESP module.");
+            "Scans loaded chunks for world features and entities.");
     }
 
     private Setting<Boolean> bool(SettingGroup group, String name, boolean value) {
         return group.add(new BoolSetting.Builder()
-            .name(name)
-            .defaultValue(value)
-            .build());
+            .name(name).defaultValue(value).build());
     }
 
     private Setting<SettingColor> color(
@@ -85,6 +94,11 @@ public class VxDebug extends Module {
             .name(name)
             .defaultValue(new SettingColor(r, g, b, 255))
             .build());
+    }
+
+    private Setting<ShapeMode> shape(SettingGroup group) {
+        return group.add(new EnumSetting.Builder<ShapeMode>()
+            .name("shape-mode").defaultValue(ShapeMode.Both).build());
     }
 
     @Override
@@ -102,22 +116,30 @@ public class VxDebug extends Module {
         if (mc.level == null || mc.player == null) return;
 
         ChunkPos center = mc.player.chunkPosition();
-        Set<Long> activeChunks = new HashSet<>();
-        int distance = scanDistance.get();
+        Set<Long> active = new HashSet<>();
+        int range = distance.get();
 
-        for (int x = -distance; x <= distance; x++) {
-            for (int z = -distance; z <= distance; z++) {
+        for (int x = -range; x <= range; x++) {
+            for (int z = -range; z <= range; z++) {
                 ChunkPos chunk = new ChunkPos(center.x + x, center.z + z);
 
                 if (!mc.level.hasChunk(chunk.x, chunk.z)) continue;
 
-                activeChunks.add(chunk.toLong());
+                active.add(chunk.toLong());
                 scanner.queueChunk(chunk);
             }
         }
 
-        scanner.getCache().removeOutside(activeChunks);
-        scanner.tick(mc.level);
+        scanner.removeOutside(active);
+        scanner.tick(mc.level, budget.get());
+
+        if (alerts.get()) {
+            for (String message : scanner.pollAlerts()) {
+                info(message);
+            }
+        } else {
+            scanner.pollAlerts();
+        }
     }
 
     @EventHandler
@@ -125,10 +147,10 @@ public class VxDebug extends Module {
         if (mc.level == null || mc.player == null) return;
 
         ChunkPos center = mc.player.chunkPosition();
-        int distance = scanDistance.get();
+        int range = distance.get();
 
-        for (int x = -distance; x <= distance; x++) {
-            for (int z = -distance; z <= distance; z++) {
+        for (int x = -range; x <= range; x++) {
+            for (int z = -range; z <= range; z++) {
                 ChunkPos chunk = new ChunkPos(center.x + x, center.z + z);
 
                 if (!mc.level.hasChunk(chunk.x, chunk.z)) continue;
@@ -136,49 +158,44 @@ public class VxDebug extends Module {
                 DetectionResult result = scanner.getResult(chunk);
                 if (result == null) continue;
 
-                renderType(event, result, DetectionType.VINE,
-                    vine.get(), vineColor.get(), vineTracer.get());
+                draw(event, result, DetectionType.VINE,
+                    vineEnabled.get(), vineColor.get(), vineShape.get(), vineTracer.get());
 
-                renderType(event, result, DetectionType.KELP,
-                    kelp.get(), kelpColor.get(), kelpTracer.get());
+                draw(event, result, DetectionType.KELP,
+                    kelpEnabled.get(), kelpColor.get(), kelpShape.get(), kelpTracer.get());
 
-                renderType(event, result, DetectionType.BEEHIVE,
-                    beehive.get(), beehiveColor.get(), beehiveTracer.get());
+                draw(event, result, DetectionType.BEEHIVE,
+                    beeEnabled.get(), beeColor.get(), beeShape.get(), beeTracer.get());
 
-                renderType(event, result, DetectionType.LLAMA,
-                    llama.get(), llamaColor.get(), llamaTracer.get());
+                draw(event, result, DetectionType.LLAMA,
+                    llamaEnabled.get(), llamaColor.get(), llamaShape.get(), llamaTracer.get());
 
-                renderType(event, result, DetectionType.PILLAGER,
-                    pillager.get(), pillagerColor.get(), pillagerTracer.get());
+                draw(event, result, DetectionType.PILLAGER,
+                    pillagerEnabled.get(), pillagerColor.get(), pillagerShape.get(), pillagerTracer.get());
 
-                renderType(event, result, DetectionType.DRIPSTONE,
-                    dripstone.get(), dripstoneColor.get(), dripstoneTracer.get());
+                draw(event, result, DetectionType.DRIPSTONE,
+                    dripEnabled.get(), dripColor.get(), dripShape.get(), dripTracer.get());
             }
         }
     }
 
-    private void renderType(
+    private void draw(
         Render3DEvent event,
         DetectionResult result,
         DetectionType type,
         boolean enabled,
         SettingColor color,
-        boolean tracers
+        ShapeMode shape,
+        boolean tracer
     ) {
         if (!enabled) return;
 
-        DetectionResult filtered = new DetectionResult();
-
-        for (var pos : result.getPositions(type)) {
-            filtered.add(type, pos);
-        }
-
         renderer.render(
             event,
-            filtered,
-            ShapeMode.Both,
-            tracers,
-            color
+            result.getPositions(type),
+            color,
+            shape,
+            tracer
         );
     }
 }
