@@ -5,8 +5,9 @@ import com.vxaddon.addon.modules.vxdebug.data.DetectionType;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.monster.Pillager;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 
 public class PillagerScanner {
 
@@ -15,13 +16,16 @@ public class PillagerScanner {
 
         if (world == null) return result;
 
-        for (Entity entity : world.entitiesForRendering()) {
-            if (!(entity instanceof Pillager)) continue;
+        int minX = chunkX << 4;
+        int minZ = chunkZ << 4;
 
-            if (entity.chunkPosition().x != chunkX
-                || entity.chunkPosition().z != chunkZ) {
-                continue;
-            }
+        AABB area = new AABB(
+            minX, world.getMinY(), minZ,
+            minX + 16, world.getMaxY(), minZ + 16
+        );
+
+        for (Entity entity : world.getEntitiesOfClass(Entity.class, area)) {
+            if (entity.getType() != EntityType.PILLAGER) continue;
 
             result.add(
                 DetectionType.PILLAGER,
