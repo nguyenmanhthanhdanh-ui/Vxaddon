@@ -1,9 +1,9 @@
+
 package com.vxaddon.addon.modules.vxdebug;
 
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.systems.modules.Categories;
-
 import com.vxaddon.addon.VxAddon;
+
+import meteordevelopment.meteorclient.systems.modules.Module;
 
 public class VxDebug extends Module {
 
