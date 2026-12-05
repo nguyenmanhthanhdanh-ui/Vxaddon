@@ -6,5 +6,6 @@ public enum DetectionType {
     BEEHIVE,
     LLAMA,
     PILLAGER,
-    DRIPSTONE
+    DRIPSTONE,
+    PLAYER_CHUNK
 }
