@@ -1,6 +1,8 @@
+
 package com.vxaddon.addon;
 
 import com.mojang.logging.LogUtils;
+
 import com.vxaddon.addon.modules.*;
 import com.vxaddon.addon.modules.vxdebug.VxDebug;
 
@@ -13,7 +15,8 @@ import org.slf4j.Logger;
 public class VxAddon extends MeteorAddon {
     public static final Logger LOG = LogUtils.getLogger();
 
-    public static final Category CATEGORY = new Category("VX Addon");
+    public static final Category CATEGORY =
+        new Category("VX Addon");
 
     @Override
     public void onInitialize() {
@@ -29,6 +32,9 @@ public class VxAddon extends MeteorAddon {
 
         // Vx Debug
         modules.add(new VxDebug());
+
+        // Light ESP
+        modules.add(new LightESP());
     }
 
     @Override
