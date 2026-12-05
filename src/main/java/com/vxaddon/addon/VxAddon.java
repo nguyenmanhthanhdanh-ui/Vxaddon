@@ -1,8 +1,8 @@
-
 package com.vxaddon.addon;
 
 import com.mojang.logging.LogUtils;
 import com.vxaddon.addon.modules.*;
+import com.vxaddon.addon.modules.vxdebug.VxDebug;
 
 import meteordevelopment.meteorclient.addons.MeteorAddon;
 import meteordevelopment.meteorclient.systems.modules.Category;
@@ -26,6 +26,9 @@ public class VxAddon extends MeteorAddon {
         modules.add(new VxStorageESP());
         modules.add(new PlayerDebug());
         modules.add(new VxFreecam());
+
+        // Vx Debug
+        modules.add(new VxDebug());
     }
 
     @Override
