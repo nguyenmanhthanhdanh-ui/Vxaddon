@@ -10,27 +10,31 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BeehiveBlock;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 
 import java.util.*;
 
 public class VxDebugScanner {
+    // Ngân sách quét mỗi tick: chế độ Balanced.
     private static final int BLOCKS_PER_TICK = 4096;
 
     private final ChunkCache cache = new ChunkCache();
     private final Queue<ScanTask> queue = new ArrayDeque<>();
     private final Set<Long> queued = new HashSet<>();
-
     private final Map<Long, DetectionResult> previous = new LinkedHashMap<>();
     private final Queue<String> alerts = new ArrayDeque<>();
 
     public void queueChunk(ChunkPos chunk) {
-        if (cache.contains(chunk) || queued.contains(chunk.toLong())) return;
+        if (chunk == null) return;
+
+        long key = chunk.toLong();
+
+        if (cache.contains(chunk) || queued.contains(key)) return;
 
         queue.add(new ScanTask(chunk));
-        queued.add(chunk.toLong());
+        queued.add(key);
     }
 
     public void tick(Level world) {
@@ -40,10 +44,11 @@ public class VxDebugScanner {
 
         while (budget > 0 && !queue.isEmpty()) {
             ScanTask task = queue.peek();
+            long key = task.chunk.toLong();
 
             if (!world.hasChunk(task.chunk.x, task.chunk.z)) {
                 queue.poll();
-                queued.remove(task.chunk.toLong());
+                queued.remove(key);
                 continue;
             }
 
@@ -53,15 +58,10 @@ public class VxDebugScanner {
             if (task.finished()) {
                 task.scanEntities(world);
 
-                long key = task.chunk.toLong();
                 DetectionResult old = previous.remove(key);
-
-                if (old == null) {
-                    old = cache.get(task.chunk);
-                }
+                if (old == null) old = cache.get(task.chunk);
 
                 compare(old, task.result, task.chunk);
-
                 cache.update(task.chunk, task.result);
 
                 queue.poll();
@@ -77,18 +77,14 @@ public class VxDebugScanner {
         DetectionResult current,
         ChunkPos chunk
     ) {
-        if (current == null || current.isEmpty()) {
-            if (old != null && !old.isEmpty()) {
-                alerts.add("VxDebug: Phát hiện cũ đã biến mất tại chunk "
-                    + chunk.x + ", " + chunk.z);
-            }
-            return;
-        }
+        if (current == null) return;
 
         if (old == null || old.isEmpty()) {
-            alerts.add("VxDebug: Phát hiện mới tại chunk "
-                + chunk.x + ", " + chunk.z
-                + " (" + current.getTotalCount() + " vị trí)");
+            if (!current.isEmpty()) {
+                alerts.add("VxDebug: Phát hiện mới tại chunk "
+                    + chunk.x + ", " + chunk.z
+                    + " (" + current.getTotalCount() + " vị trí)");
+            }
             return;
         }
 
@@ -118,6 +114,8 @@ public class VxDebugScanner {
                 + chunk.x + ", " + chunk.z
                 + " thay đổi: " + String.join(", ", changes));
         }
+
+        while (alerts.size() > 100) alerts.poll();
     }
 
     public List<String> pollAlerts() {
@@ -127,15 +125,15 @@ public class VxDebugScanner {
     }
 
     public void removeOutside(Set<Long> activeChunks) {
+        if (activeChunks == null) return;
+
         for (long key : cache.getCachedChunks()) {
             if (activeChunks.contains(key)) continue;
 
             ChunkPos chunk = new ChunkPos(key);
             DetectionResult result = cache.get(chunk);
 
-            if (result != null) {
-                previous.put(key, result);
-            }
+            if (result != null) previous.put(key, result.copy());
 
             cache.remove(chunk);
         }
@@ -155,12 +153,15 @@ public class VxDebugScanner {
     }
 
     public void invalidate(ChunkPos chunk) {
+        if (chunk == null) return;
+
+        long key = chunk.toLong();
         DetectionResult old = cache.get(chunk);
 
-        if (old != null) previous.put(chunk.toLong(), old);
+        if (old != null) previous.put(key, old.copy());
 
         cache.remove(chunk);
-        queued.remove(chunk.toLong());
+        queued.remove(key);
         queue.removeIf(task -> task.chunk.equals(chunk));
     }
 
@@ -182,14 +183,16 @@ public class VxDebugScanner {
 
     private static class ScanTask {
         private final ChunkPos chunk;
-        private final int minY = -64;
-        private final int maxY = 320;
+        private final int minY;
+        private final int maxY;
         private final DetectionResult result = new DetectionResult();
 
         private int index;
 
         private ScanTask(ChunkPos chunk) {
             this.chunk = chunk;
+            this.minY = -64;
+            this.maxY = 320;
         }
 
         private int scan(Level world, int budget) {
@@ -203,18 +206,22 @@ public class VxDebugScanner {
                 BlockPos pos = new BlockPos(x, y, z);
                 var state = world.getBlockState(pos);
 
-                if (state.is(Blocks.VINE))
+                if (state.is(Blocks.VINE)) {
                     result.add(DetectionType.VINE, pos);
+                }
 
-                if (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT))
+                if (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT)) {
                     result.add(DetectionType.KELP, pos);
+                }
 
                 if ((state.is(Blocks.BEEHIVE) || state.is(Blocks.BEE_NEST))
-                    && state.getValue(BeehiveBlock.HONEY_LEVEL) == 5)
+                    && state.getValue(BeehiveBlock.HONEY_LEVEL) == 5) {
                     result.add(DetectionType.BEEHIVE, pos);
+                }
 
-                if (state.is(Blocks.POINTED_DRIPSTONE))
+                if (state.is(Blocks.POINTED_DRIPSTONE)) {
                     result.add(DetectionType.DRIPSTONE, pos);
+                }
 
                 index++;
                 used++;
@@ -235,8 +242,8 @@ public class VxDebugScanner {
             for (Entity entity : world.getEntitiesOfClass(Entity.class, area)) {
                 EntityType<?> type = entity.getType();
 
-                if (type == EntityType.LLAMA ||
-                    type == EntityType.TRADER_LLAMA) {
+                if (type == EntityType.LLAMA
+                    || type == EntityType.TRADER_LLAMA) {
                     result.add(
                         DetectionType.LLAMA,
                         BlockPos.containing(entity.position())
