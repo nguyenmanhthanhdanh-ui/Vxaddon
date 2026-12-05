@@ -1,16 +1,40 @@
+
 package com.vxaddon.addon.modules.vxdebug;
 
 import com.vxaddon.addon.VxAddon;
 import com.vxaddon.addon.modules.vxdebug.scanner.VxDebugScanner;
+import com.vxaddon.addon.modules.vxdebug.render.VxDebugRenderer;
+import com.vxaddon.addon.modules.vxdebug.data.DetectionResult;
 
 import meteordevelopment.meteorclient.events.world.TickEvent;
+import meteordevelopment.meteorclient.events.render.Render3DEvent;
+import meteordevelopment.meteorclient.renderer.ShapeMode;
+import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 
 import net.minecraft.world.level.ChunkPos;
 
 public class VxDebug extends Module {
     private final VxDebugScanner scanner = new VxDebugScanner();
+    private final VxDebugRenderer renderer = new VxDebugRenderer();
+
+    private final SettingGroup sgRender = settings.createGroup("Render");
+
+    private final Setting<Boolean> tracers = sgRender.add(
+        new BoolSetting.Builder()
+            .name("tracers")
+            .defaultValue(true)
+            .build()
+    );
+
+    private final Setting<ShapeMode> shapeMode = sgRender.add(
+        new EnumSetting.Builder<ShapeMode>()
+            .name("shape-mode")
+            .defaultValue(ShapeMode.Both)
+            .build()
+    );
 
     public VxDebug() {
         super(VxAddon.CATEGORY, "vx-debug",
@@ -44,5 +68,29 @@ public class VxDebug extends Module {
         }
 
         scanner.tick(mc.level);
+    }
+
+    @EventHandler
+    private void onRender(Render3DEvent event) {
+        if (mc.level == null || mc.player == null) return;
+
+        ChunkPos center = mc.player.chunkPosition();
+
+        for (int x = -4; x <= 4; x++) {
+            for (int z = -4; z <= 4; z++) {
+                ChunkPos chunk = new ChunkPos(center.x + x, center.z + z);
+
+                if (!mc.level.hasChunk(chunk.x, chunk.z)) continue;
+
+                DetectionResult result = scanner.getResult(chunk);
+
+                renderer.render(
+                    event,
+                    result,
+                    shapeMode.get(),
+                    tracers.get()
+                );
+            }
+        }
     }
 }
