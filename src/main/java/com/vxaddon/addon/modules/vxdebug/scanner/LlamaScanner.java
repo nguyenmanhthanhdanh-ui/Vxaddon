@@ -5,8 +5,9 @@ import com.vxaddon.addon.modules.vxdebug.data.DetectionType;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.animal.horse.Llama;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 
 public class LlamaScanner {
 
@@ -15,13 +16,19 @@ public class LlamaScanner {
 
         if (world == null) return result;
 
-        for (Entity entity : world.entitiesForRendering()) {
-            if (!(entity instanceof Llama)) continue;
+        int minX = chunkX << 4;
+        int minZ = chunkZ << 4;
 
-            int entityChunkX = entity.chunkPosition().x;
-            int entityChunkZ = entity.chunkPosition().z;
+        AABB area = new AABB(
+            minX, world.getMinY(), minZ,
+            minX + 16, world.getMaxY(), minZ + 16
+        );
 
-            if (entityChunkX != chunkX || entityChunkZ != chunkZ) {
+        for (Entity entity : world.getEntitiesOfClass(Entity.class, area)) {
+            EntityType<?> type = entity.getType();
+
+            if (type != EntityType.LLAMA
+                && type != EntityType.TRADER_LLAMA) {
                 continue;
             }
 
