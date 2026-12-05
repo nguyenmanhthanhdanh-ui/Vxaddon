@@ -104,7 +104,7 @@ public class VxDebugScanner {
                     result.add(DetectionType.KELP, pos);
 
                 if ((state.is(Blocks.BEEHIVE) || state.is(Blocks.BEE_NEST))
-                    && BeehiveBlock.getHoneyLevel(state) == 5)
+                    && state.getValue(BeehiveBlock.HONEY_LEVEL) == 5)
                     result.add(DetectionType.BEEHIVE, pos);
 
                 if (state.is(Blocks.POINTED_DRIPSTONE))
