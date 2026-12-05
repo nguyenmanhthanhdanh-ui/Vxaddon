@@ -33,7 +33,7 @@ public class BeehiveScanner {
                     }
 
                     if (world.getBlockEntity(pos) instanceof BeehiveBlockEntity beehive
-                        && beehive.getHoneyLevel() == 5) {
+                        && beehive.getHoneyLevel(state) == 5) {
 
                         result.add(DetectionType.BEEHIVE, pos);
                     }
