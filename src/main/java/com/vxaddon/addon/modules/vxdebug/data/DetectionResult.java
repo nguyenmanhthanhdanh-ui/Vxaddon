@@ -1,7 +1,6 @@
 package com.vxaddon.addon.modules.vxdebug.data;
 
 import net.minecraft.core.BlockPos;
-
 import java.util.*;
 
 public class DetectionResult {
@@ -34,7 +33,12 @@ public class DetectionResult {
     }
 
     public boolean isEmpty() {
-        return results.isEmpty();
+        return getTotalCount() == 0;
+    }
+
+    public boolean sameAs(DetectionResult other) {
+        if (other == null) return false;
+        return results.equals(other.results);
     }
 
     public void clear() {
