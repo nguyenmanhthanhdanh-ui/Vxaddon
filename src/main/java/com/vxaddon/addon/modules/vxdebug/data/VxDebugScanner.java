@@ -23,6 +23,9 @@ public class VxDebugScanner {
     private final Queue<ScanTask> queue = new ArrayDeque<>();
     private final Set<Long> queued = new HashSet<>();
 
+    private final Map<Long, DetectionResult> previous = new LinkedHashMap<>();
+    private final Queue<String> alerts = new ArrayDeque<>();
+
     public void queueChunk(ChunkPos chunk) {
         if (cache.contains(chunk) || queued.contains(chunk.toLong())) return;
 
@@ -49,17 +52,113 @@ public class VxDebugScanner {
 
             if (task.finished()) {
                 task.scanEntities(world);
+
+                long key = task.chunk.toLong();
+                DetectionResult old = previous.remove(key);
+
+                if (old == null) {
+                    old = cache.get(task.chunk);
+                }
+
+                compare(old, task.result, task.chunk);
+
                 cache.update(task.chunk, task.result);
 
                 queue.poll();
-                queued.remove(task.chunk.toLong());
+                queued.remove(key);
             } else if (used == 0) {
                 break;
             }
         }
     }
 
+    private void compare(
+        DetectionResult old,
+        DetectionResult current,
+        ChunkPos chunk
+    ) {
+        if (current == null || current.isEmpty()) {
+            if (old != null && !old.isEmpty()) {
+                alerts.add("VxDebug: Phát hiện cũ đã biến mất tại chunk "
+                    + chunk.x + ", " + chunk.z);
+            }
+            return;
+        }
+
+        if (old == null || old.isEmpty()) {
+            alerts.add("VxDebug: Phát hiện mới tại chunk "
+                + chunk.x + ", " + chunk.z
+                + " (" + current.getTotalCount() + " vị trí)");
+            return;
+        }
+
+        List<String> changes = new ArrayList<>();
+
+        for (DetectionType type : DetectionType.values()) {
+            Set<BlockPos> before = old.getPositions(type);
+            Set<BlockPos> after = current.getPositions(type);
+
+            int added = 0;
+            int removed = 0;
+
+            for (BlockPos pos : after) {
+                if (!before.contains(pos)) added++;
+            }
+
+            for (BlockPos pos : before) {
+                if (!after.contains(pos)) removed++;
+            }
+
+            if (added > 0) changes.add("+" + added + " " + type);
+            if (removed > 0) changes.add("-" + removed + " " + type);
+        }
+
+        if (!changes.isEmpty()) {
+            alerts.add("VxDebug: Chunk "
+                + chunk.x + ", " + chunk.z
+                + " thay đổi: " + String.join(", ", changes));
+        }
+    }
+
+    public List<String> pollAlerts() {
+        List<String> result = new ArrayList<>(alerts);
+        alerts.clear();
+        return result;
+    }
+
+    public void removeOutside(Set<Long> activeChunks) {
+        for (long key : cache.getCachedChunks()) {
+            if (activeChunks.contains(key)) continue;
+
+            ChunkPos chunk = new ChunkPos(key);
+            DetectionResult result = cache.get(chunk);
+
+            if (result != null) {
+                previous.put(key, result);
+            }
+
+            cache.remove(chunk);
+        }
+
+        queue.removeIf(task -> {
+            if (activeChunks.contains(task.chunk.toLong())) return false;
+
+            queued.remove(task.chunk.toLong());
+            return true;
+        });
+
+        while (previous.size() > 256) {
+            Iterator<Long> iterator = previous.keySet().iterator();
+            iterator.next();
+            iterator.remove();
+        }
+    }
+
     public void invalidate(ChunkPos chunk) {
+        DetectionResult old = cache.get(chunk);
+
+        if (old != null) previous.put(chunk.toLong(), old);
+
         cache.remove(chunk);
         queued.remove(chunk.toLong());
         queue.removeIf(task -> task.chunk.equals(chunk));
@@ -69,6 +168,8 @@ public class VxDebugScanner {
         cache.clear();
         queue.clear();
         queued.clear();
+        previous.clear();
+        alerts.clear();
     }
 
     public DetectionResult getResult(ChunkPos chunk) {
@@ -155,4 +256,4 @@ public class VxDebugScanner {
             return index >= 256 * (maxY - minY);
         }
     }
-}
+                }
