@@ -1,3 +1,4 @@
+
 package com.vxaddon.addon.modules.vxdebug.render;
 
 import com.vxaddon.addon.modules.vxdebug.data.DetectionResult;
@@ -26,7 +27,12 @@ public class VxDebugRenderer {
             for (BlockPos pos : result.getPositions(type)) {
                 event.renderer.box(
                     pos,
-                    new SettingColor(color.r, color.g, color.b, 50),
+                    new SettingColor(
+                        color.r,
+                        color.g,
+                        color.b,
+                        50
+                    ),
                     color,
                     shapeMode,
                     0
@@ -49,13 +55,26 @@ public class VxDebugRenderer {
 
     private SettingColor getColor(DetectionType type) {
         return switch (type) {
-            case VINE -> new SettingColor(0, 255, 0, 255);
-            case KELP -> new SettingColor(0, 200, 255, 255);
-            case BEEHIVE -> new SettingColor(255, 180, 0, 255);
-            case LLAMA -> new SettingColor(255, 255, 255, 255);
-            case PILLAGER -> new SettingColor(255, 0, 0, 255);
-            case DRIPSTONE -> new SettingColor(180, 100, 255, 255);
-            case PLAYER_CHUNK -> new SettingColor(220, 220, 220, 255);
+            case VINE ->
+                new SettingColor(0, 255, 0, 255);
+
+            case KELP ->
+                new SettingColor(0, 200, 255, 255);
+
+            case BEEHIVE ->
+                new SettingColor(255, 180, 0, 255);
+
+            case LLAMA ->
+                new SettingColor(255, 255, 255, 255);
+
+            case PILLAGER ->
+                new SettingColor(255, 0, 0, 255);
+
+            case DRIPSTONE ->
+                new SettingColor(180, 100, 255, 255);
+
+            case PLAYER_CHUNK ->
+                new SettingColor(220, 220, 220, 255);
         };
     }
 }
