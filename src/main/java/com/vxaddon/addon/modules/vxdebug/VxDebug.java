@@ -2,10 +2,10 @@
 package com.vxaddon.addon.modules.vxdebug;
 
 import com.vxaddon.addon.VxAddon;
-import com.vxaddon.addon.modules.vxdebug.data.VxDebugScanner;
+import com.vxaddon.addon.modules.vxdebug.scanner.VxDebugScanner;
+import com.vxaddon.addon.modules.vxdebug.render.VxDebugRenderer;
 import com.vxaddon.addon.modules.vxdebug.data.DetectionResult;
 import com.vxaddon.addon.modules.vxdebug.data.DetectionType;
-import com.vxaddon.addon.modules.vxdebug.render.VxDebugRenderer;
 
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
@@ -33,7 +33,7 @@ public class VxDebug extends Module {
     private final SettingGroup pillager = settings.createGroup("Pillager ESP");
     private final SettingGroup drip = settings.createGroup("Dripstone ESP");
 
-    // Scan
+    // SCAN
     private final Setting<Integer> distance = scan.add(
         new IntSetting.Builder().name("scan-distance")
             .defaultValue(4).min(1).max(16).build()
@@ -54,19 +54,30 @@ public class VxDebug extends Module {
             .defaultValue(40).min(1).max(1200).build()
     );
 
-    // Alert
+    // ALERT
     private final Setting<Boolean> chunkAlert = bool(alert, "chunk-alert", true);
     private final Setting<SettingColor> alertColor = color(alert, "alert-color", 150, 40, 210);
+
     private final Setting<Double> alertVolume = alert.add(
         new DoubleSetting.Builder().name("sound-volume")
-            .defaultValue(1).min(0).max(1).build()
+            .defaultValue(1.0).min(0).max(1).build()
     );
+
     private final Setting<Double> alertPitch = alert.add(
         new DoubleSetting.Builder().name("sound-pitch")
             .defaultValue(1.8).min(0.5).max(2).build()
     );
 
-    // Vine ESP
+    private final Setting<SettingColor> pillagerChunkColor =
+        color(alert, "pillager-chunk-color", 120, 40, 50);
+
+    private final Setting<SettingColor> llamaChunkColor =
+        color(alert, "llama-chunk-color", 130, 100, 40);
+
+    private final Setting<SettingColor> dripstoneChunkColor =
+        color(alert, "dripstone-chunk-color", 40, 100, 140);
+
+    // VINE ESP
     private final Setting<Boolean> vineEnabled = bool(vine, "enabled", true);
     private final Setting<SettingColor> vineColor = color(vine, "color", 0, 180, 30);
     private final Setting<ShapeMode> vineShape = shape(vine, "shape-mode");
@@ -80,14 +91,14 @@ public class VxDebug extends Module {
     private final Setting<Boolean> vineLimitChat = bool(vine, "limit-chat-spam", true);
     private final Setting<Integer> vineCleanup = integer(vine, "cleanup-interval", 100, 1, 1200);
 
-    // Kelp ESP
+    // KELP ESP
     private final Setting<Boolean> kelpEnabled = bool(kelp, "enabled", true);
     private final Setting<SettingColor> kelpColor = color(kelp, "color", 30, 150, 40);
     private final Setting<ShapeMode> kelpShape = shape(kelp, "shape-mode");
     private final Setting<Integer> minKelpColumns = integer(kelp, "min-kelp-columns", 1, 1, 1000);
     private final Setting<Boolean> kelpAtY62 = bool(kelp, "tops-at-y62", false);
 
-    // Beehive ESP
+    // BEEHIVE ESP
     private final Setting<Boolean> beeEnabled = bool(bee, "enabled", true);
     private final Setting<SettingColor> beeColor = color(bee, "color", 255, 190, 0);
     private final Setting<ShapeMode> beeShape = shape(bee, "shape-mode");
@@ -106,7 +117,7 @@ public class VxDebug extends Module {
     private final Setting<Integer> beeMaxY = integer(bee, "max-y", 200, -64, 320);
     private final Setting<Boolean> beeLimitChat = bool(bee, "limit-chat-spam", true);
 
-    // Llama ESP
+    // LLAMA ESP
     private final Setting<Boolean> llamaEnabled = bool(llama, "enabled", true);
     private final Setting<SettingColor> llamaColor = color(llama, "color", 255, 255, 255);
     private final Setting<ShapeMode> llamaShape = shape(llama, "shape-mode");
@@ -115,7 +126,7 @@ public class VxDebug extends Module {
     private final Setting<Boolean> llamaChat = bool(llama, "chat-feedback", true);
     private final Setting<Boolean> llamaToggleFound = bool(llama, "toggle-when-found", false);
 
-    // Pillager ESP
+    // PILLAGER ESP
     private final Setting<Boolean> pillagerEnabled = bool(pillager, "enabled", true);
     private final Setting<Integer> pillagerDistance = integer(pillager, "max-distance", 128, 8, 512);
     private final Setting<Boolean> pillagerCount = bool(pillager, "show-count", true);
@@ -126,7 +137,7 @@ public class VxDebug extends Module {
     private final Setting<Boolean> pillagerChat = bool(pillager, "chat-feedback", true);
     private final Setting<Boolean> pillagerToggleFound = bool(pillager, "toggle-when-found", false);
 
-    // Dripstone ESP
+    // DRIPSTONE ESP
     private final Setting<Boolean> dripEnabled = bool(drip, "enabled", true);
     private final Setting<SettingColor> dripColor = color(drip, "color", 180, 100, 255);
     private final Setting<ShapeMode> dripShape = shape(drip, "shape-mode");
@@ -242,5 +253,4 @@ public class VxDebug extends Module {
 
         renderer.render(event, result.getPositions(type), color, shape, tracer);
     }
-    }
-                     
+}
