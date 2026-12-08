@@ -4,6 +4,7 @@ package com.vxaddon.addon.modules.vxdebug;
 import com.vxaddon.addon.VxAddon;
 import com.vxaddon.addon.modules.vxdebug.scanner.VxDebugScanner;
 import com.vxaddon.addon.modules.vxdebug.render.VxDebugRenderer;
+import com.vxaddon.addon.modules.vxdebug.alert.VxDebugAlert;
 import com.vxaddon.addon.modules.vxdebug.data.DetectionResult;
 import com.vxaddon.addon.modules.vxdebug.data.DetectionType;
 
@@ -23,6 +24,7 @@ import java.util.Set;
 public class VxDebug extends Module {
     private final VxDebugScanner scanner = new VxDebugScanner();
     private final VxDebugRenderer renderer = new VxDebugRenderer();
+    private final VxDebugAlert alerts = new VxDebugAlert();
 
     private final SettingGroup scan = settings.createGroup("Scan");
     private final SettingGroup alert = settings.createGroup("Alert");
@@ -55,8 +57,14 @@ public class VxDebug extends Module {
     );
 
     // ALERT
-    private final Setting<Boolean> chunkAlert = bool(alert, "chunk-alert", true);
-    private final Setting<SettingColor> alertColor = color(alert, "alert-color", 150, 40, 210);
+    private final Setting<Boolean> chunkAlert =
+        bool(alert, "chunk-alert", true);
+
+    private final Setting<Boolean> soundEnabled =
+        bool(alert, "sound-alerts", true);
+
+    private final Setting<SettingColor> alertColor =
+        color(alert, "alert-color", 150, 40, 210);
 
     private final Setting<Double> alertVolume = alert.add(
         new DoubleSetting.Builder().name("sound-volume")
@@ -97,6 +105,7 @@ public class VxDebug extends Module {
     private final Setting<ShapeMode> kelpShape = shape(kelp, "shape-mode");
     private final Setting<Integer> minKelpColumns = integer(kelp, "min-kelp-columns", 1, 1, 1000);
     private final Setting<Boolean> kelpAtY62 = bool(kelp, "tops-at-y62", false);
+    private final Setting<Boolean> kelpChat = bool(kelp, "chat-feedback", true);
 
     // BEEHIVE ESP
     private final Setting<Boolean> beeEnabled = bool(bee, "enabled", true);
@@ -160,12 +169,17 @@ public class VxDebug extends Module {
             .name(name).defaultValue(value).build());
     }
 
-    private Setting<Integer> integer(SettingGroup group, String name, int value, int min, int max) {
+    private Setting<Integer> integer(
+        SettingGroup group, String name, int value, int min, int max
+    ) {
         return group.add(new IntSetting.Builder()
-            .name(name).defaultValue(value).min(min).max(max).sliderMax(max).build());
+            .name(name).defaultValue(value).min(min).max(max)
+            .sliderMax(max).build());
     }
 
-    private Setting<SettingColor> color(SettingGroup group, String name, int r, int g, int b) {
+    private Setting<SettingColor> color(
+        SettingGroup group, String name, int r, int g, int b
+    ) {
         return group.add(new ColorSetting.Builder()
             .name(name).defaultValue(new SettingColor(r, g, b, 255)).build());
     }
@@ -204,7 +218,8 @@ public class VxDebug extends Module {
 
                 activeChunks.add(chunk.toLong());
 
-                if (continuousScan.get() && tickCounter % rescanInterval.get() == 0) {
+                if (continuousScan.get()
+                    && tickCounter % rescanInterval.get() == 0) {
                     scanner.invalidate(chunk);
                 }
 
@@ -216,8 +231,28 @@ public class VxDebug extends Module {
         scanner.tick(mc.level, budget.get());
 
         for (String message : scanner.pollAlerts()) {
-            if (chunkAlert.get()) info(message);
+            if (!chunkAlert.get()) continue;
+            if (!shouldNotify(message)) continue;
+
+            alerts.notify(message);
+
+            if (soundEnabled.get()) {
+                alerts.playSound();
+            }
         }
+    }
+
+    private boolean shouldNotify(String message) {
+        String text = message.toUpperCase();
+
+        if (text.contains("VINE")) return vineChat.get();
+        if (text.contains("KELP")) return kelpChat.get();
+        if (text.contains("BEEHIVE")) return beeChat.get();
+        if (text.contains("LLAMA")) return llamaChat.get();
+        if (text.contains("PILLAGER")) return pillagerChat.get();
+        if (text.contains("DRIPSTONE")) return dripNotifications.get();
+
+        return true;
     }
 
     @EventHandler
@@ -236,21 +271,51 @@ public class VxDebug extends Module {
                 DetectionResult result = scanner.getResult(chunk);
                 if (result == null) continue;
 
-                draw(event, result, DetectionType.VINE, vineEnabled.get(), vineColor.get(), vineShape.get(), vineTracer.get());
-                draw(event, result, DetectionType.KELP, kelpEnabled.get(), kelpColor.get(), kelpShape.get(), false);
-                draw(event, result, DetectionType.BEEHIVE, beeEnabled.get(), beeColor.get(), beeShape.get(), beeTracer.get());
-                draw(event, result, DetectionType.LLAMA, llamaEnabled.get(), llamaColor.get(), llamaShape.get(), llamaTracer.get());
-                draw(event, result, DetectionType.PILLAGER, pillagerEnabled.get(), pillagerColor.get(), pillagerShape.get(), pillagerTracer.get());
-                draw(event, result, DetectionType.DRIPSTONE, dripEnabled.get(), dripColor.get(), dripShape.get(), dripTracer.get());
+                draw(event, result, DetectionType.VINE,
+                    vineEnabled.get(), vineColor.get(),
+                    vineShape.get(), vineTracer.get());
+
+                draw(event, result, DetectionType.KELP,
+                    kelpEnabled.get(), kelpColor.get(),
+                    kelpShape.get(), false);
+
+                draw(event, result, DetectionType.BEEHIVE,
+                    beeEnabled.get(), beeColor.get(),
+                    beeShape.get(), beeTracer.get());
+
+                draw(event, result, DetectionType.LLAMA,
+                    llamaEnabled.get(), llamaColor.get(),
+                    llamaShape.get(), llamaTracer.get());
+
+                draw(event, result, DetectionType.PILLAGER,
+                    pillagerEnabled.get(), pillagerColor.get(),
+                    pillagerShape.get(), pillagerTracer.get());
+
+                draw(event, result, DetectionType.DRIPSTONE,
+                    dripEnabled.get(), dripColor.get(),
+                    dripShape.get(), dripTracer.get());
             }
         }
     }
 
-    private void draw(Render3DEvent event, DetectionResult result,
-                      DetectionType type, boolean enabled,
-                      SettingColor color, ShapeMode shape, boolean tracer) {
+    private void draw(
+        Render3DEvent event,
+        DetectionResult result,
+        DetectionType type,
+        boolean enabled,
+        SettingColor color,
+        ShapeMode shape,
+        boolean tracer
+    ) {
         if (!enabled) return;
 
-        renderer.render(event, result.getPositions(type), color, shape, tracer);
+        renderer.render(
+            event,
+            result.getPositions(type),
+            color,
+            shape,
+            tracer
+        );
     }
-}
+    }
+            
