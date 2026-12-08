@@ -23,10 +23,14 @@ public class VxDebugScanner {
     private final Map<Long, DetectionResult> previous = new LinkedHashMap<>();
     private final Queue<String> alerts = new ArrayDeque<>();
 
+    private static final int MAX_ALERTS = 100;
+    private static final int MAX_PREVIOUS = 256;
+
     public void queueChunk(ChunkPos chunk) {
         if (chunk == null) return;
 
         long key = chunk.toLong();
+
         if (cache.contains(chunk) || queued.contains(key)) return;
 
         queue.add(new ScanTask(chunk));
@@ -73,9 +77,11 @@ public class VxDebugScanner {
         DetectionResult current,
         ChunkPos chunk
     ) {
-        if (old == null || current == null) {
-            if (current != null && !current.isEmpty()) {
-                alerts.add("VxDebug: New detection in chunk "
+        if (current == null) return;
+
+        if (old == null) {
+            if (!current.isEmpty()) {
+                addAlert("VxDebug: New detection in chunk "
                     + chunk.x + ", " + chunk.z);
             }
             return;
@@ -90,19 +96,30 @@ public class VxDebugScanner {
             int added = 0;
             int removed = 0;
 
-            for (BlockPos pos : after) if (!before.contains(pos)) added++;
-            for (BlockPos pos : before) if (!after.contains(pos)) removed++;
+            for (BlockPos pos : after) {
+                if (!before.contains(pos)) added++;
+            }
+
+            for (BlockPos pos : before) {
+                if (!after.contains(pos)) removed++;
+            }
 
             if (added > 0) changes.add("+" + added + " " + type);
             if (removed > 0) changes.add("-" + removed + " " + type);
         }
 
         if (!changes.isEmpty()) {
-            alerts.add("VxDebug: Chunk " + chunk.x + ", " + chunk.z
-                + " changed: " + String.join(", ", changes));
+            addAlert("VxDebug: Chunk " + chunk.x + ", "
+                + chunk.z + " changed: " + String.join(", ", changes));
         }
+    }
 
-        while (alerts.size() > 100) alerts.poll();
+    private void addAlert(String message) {
+        alerts.add(message);
+
+        while (alerts.size() > MAX_ALERTS) {
+            alerts.poll();
+        }
     }
 
     public List<String> pollAlerts() {
@@ -120,21 +137,23 @@ public class VxDebugScanner {
             ChunkPos chunk = new ChunkPos(key);
             DetectionResult old = cache.get(chunk);
 
-            if (old != null) previous.put(key, old.copy());
+            if (old != null) {
+                previous.put(key, old.copy());
+            }
+
             cache.remove(chunk);
         }
 
         queue.removeIf(task -> {
-            if (activeChunks.contains(task.chunk.toLong())) return false;
-            queued.remove(task.chunk.toLong());
+            long key = task.chunk.toLong();
+
+            if (activeChunks.contains(key)) return false;
+
+            queued.remove(key);
             return true;
         });
 
-        while (previous.size() > 256) {
-            Iterator<Long> iterator = previous.keySet().iterator();
-            iterator.next();
-            iterator.remove();
-        }
+        trimPrevious();
     }
 
     public void invalidate(ChunkPos chunk) {
@@ -143,11 +162,27 @@ public class VxDebugScanner {
         long key = chunk.toLong();
         DetectionResult old = cache.get(chunk);
 
-        if (old != null) previous.put(key, old.copy());
+        if (old != null) {
+            previous.put(key, old.copy());
+        }
 
         cache.remove(chunk);
+
         queue.removeIf(task -> task.chunk.equals(chunk));
         queued.remove(key);
+
+        trimPrevious();
+    }
+
+    private void trimPrevious() {
+        while (previous.size() > MAX_PREVIOUS) {
+            Iterator<Long> iterator = previous.keySet().iterator();
+
+            if (!iterator.hasNext()) break;
+
+            iterator.next();
+            iterator.remove();
+        }
     }
 
     public DetectionResult getResult(ChunkPos chunk) {
@@ -168,21 +203,27 @@ public class VxDebugScanner {
 
     private static class ScanTask {
         private final ChunkPos chunk;
-        private final int minY;
-        private final int maxY;
+        private int minY;
+        private int maxY;
+        private boolean initialized;
         private final DetectionResult result = new DetectionResult();
         private int index;
 
         private ScanTask(ChunkPos chunk) {
             this.chunk = chunk;
-            this.minY = -64;
-            this.maxY = 320;
         }
 
         private int scan(Level world, int budget) {
-            int used = 0;
+            if (!initialized) {
+                minY = world.getMinY();
+                maxY = world.getMaxY();
+                initialized = true;
+            }
 
-            while (used < budget && !finished()) {
+            int used = 0;
+            int total = 256 * (maxY - minY);
+
+            while (used < budget && index < total) {
                 int x = chunk.getMinBlockX() + (index & 15);
                 int z = chunk.getMinBlockZ() + ((index >> 4) & 15);
                 int y = minY + (index >> 8);
@@ -224,20 +265,26 @@ public class VxDebugScanner {
             for (Entity entity : world.getEntitiesOfClass(Entity.class, area)) {
                 EntityType<?> type = entity.getType();
 
-                if (type == EntityType.LLAMA || type == EntityType.TRADER_LLAMA) {
-                    result.add(DetectionType.LLAMA,
-                        BlockPos.containing(entity.position()));
+                if (type == EntityType.LLAMA
+                    || type == EntityType.TRADER_LLAMA) {
+                    result.add(
+                        DetectionType.LLAMA,
+                        BlockPos.containing(entity.position())
+                    );
                 }
 
                 if (type == EntityType.PILLAGER) {
-                    result.add(DetectionType.PILLAGER,
-                        BlockPos.containing(entity.position()));
+                    result.add(
+                        DetectionType.PILLAGER,
+                        BlockPos.containing(entity.position())
+                    );
                 }
             }
         }
 
         private boolean finished() {
-            return index >= 256 * (maxY - minY);
+            return initialized
+                && index >= 256 * (maxY - minY);
         }
     }
-}
+                        }
