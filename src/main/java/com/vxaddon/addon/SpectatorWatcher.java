@@ -1,3 +1,4 @@
+
 package com.vxaddon.addon;
 
 import meteordevelopment.meteorclient.MeteorClient;
@@ -10,7 +11,7 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.GameType;
 
@@ -20,14 +21,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Always-on VxAddon warning for nearby players whose server-reported mode is Spectator. */
 public final class SpectatorWatcher {
-    private static final double DETECTION_RANGE = 64.0;
+    private static final double RANGE = 64.0;
     private static final int ALERT_TICKS = 80;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final Map<UUID, Alert> activeAlerts = new HashMap<>();
-    private final Set<UUID> currentlyDetected = new HashSet<>();
+
+    private final Map<UUID, Alert> alerts = new HashMap<>();
+    private final Set<UUID> detected = new HashSet<>();
 
     public SpectatorWatcher() {
         MeteorClient.EVENT_BUS.subscribe(this);
@@ -36,82 +37,114 @@ public final class SpectatorWatcher {
     @EventHandler
     private void onTick(TickEvent.Post event) {
         if (mc.player == null || mc.level == null || mc.getConnection() == null) {
-            activeAlerts.clear();
-            currentlyDetected.clear();
+            alerts.clear();
+            detected.clear();
             return;
         }
 
-        Set<UUID> detectedThisTick = new HashSet<>();
+        Set<UUID> current = new HashSet<>();
+
         for (AbstractClientPlayer player : mc.level.players()) {
             if (player == mc.player || player.isRemoved()) continue;
-            if (mc.player.distanceTo(player) > DETECTION_RANGE) continue;
+            if (mc.player.distanceTo(player) > RANGE) continue;
 
-            PlayerInfo info = mc.getConnection().getPlayerInfo(player.getUUID());
-            if (info == null || info.getGameMode() != GameType.SPECTATOR) continue;
+            PlayerInfo info =
+                mc.getConnection().getPlayerInfo(player.getUUID());
+
+            if (info == null || info.getGameMode() != GameType.SPECTATOR) {
+                continue;
+            }
 
             UUID id = player.getUUID();
-            detectedThisTick.add(id);
-            if (!currentlyDetected.contains(id)) {
-                String name = player.getGameProfile().getName();
-                activeAlerts.put(id, new Alert(name, player.getSkin().texture(), ALERT_TICKS));
+            current.add(id);
+
+            if (!detected.contains(id)) {
+                String name = player.getName().getString();
+
+                alerts.put(id, new Alert(
+                    name,
+                    player.getSkin().body().texturePath(),
+                    ALERT_TICKS
+                ));
+
                 mc.player.displayClientMessage(
-                    Component.literal("[VxAddon] " + name + " đang theo dõi bạn!"), false
+                    Component.literal("[VxAddon] WATCHING YOU: " + name),
+                    false
                 );
-                mc.player.playSound(SoundEvents.ELDER_GUARDIAN_CURSE.value(), 1.0F, 1.0F);
+
+                mc.player.playSound(
+                    SoundEvents.ELDER_GUARDIAN_CURSE,
+                    1.0F,
+                    1.0F
+                );
             }
         }
 
-        currentlyDetected.clear();
-        currentlyDetected.addAll(detectedThisTick);
+        detected.clear();
+        detected.addAll(current);
 
-        activeAlerts.values().removeIf(alert -> --alert.ticksLeft <= 0);
+        alerts.values().removeIf(a -> --a.ticks <= 0);
     }
 
     @EventHandler
     private void onRender(Render2DEvent event) {
-        if (mc.player == null || activeAlerts.isEmpty()) return;
+        if (mc.player == null || alerts.isEmpty()) return;
 
-        Alert alert = activeAlerts.values().stream().findFirst().orElse(null);
-        if (alert == null) return;
+        Alert alert = alerts.values().iterator().next();
 
-        int width = event.drawContext.guiWidth();
-        int height = event.drawContext.guiHeight();
-        int centerX = width / 2;
-        int top = height / 2 - 58;
+        int x = event.drawContext.guiWidth() / 2;
+        int y = event.drawContext.guiHeight() / 2 - 58;
 
-        // Simple, compact panel matching the approved mock-up.
-        event.drawContext.fill(centerX - 112, top - 8, centerX + 112, top + 91, 0x88000000);
+        event.drawContext.fill(
+            x - 112, y - 8,
+            x + 112, y + 91,
+            0x88000000
+        );
 
-        if (alert.skinTexture != null) {
-            // Face layer (8x8 pixels) from the player's actual skin texture.
+        if (alert.skin != null) {
             event.drawContext.blit(
-                RenderPipelines.GUI_TEXTURED, alert.skinTexture,
-                centerX - 16, top - 2, 8, 8, 8, 8, 64, 64
+                RenderPipelines.GUI_TEXTURED,
+                alert.skin,
+                x - 16, y - 2,
+                8, 8,
+                8, 8,
+                64, 64
             );
         }
 
-        String title = "WATCHING YOU";
-        int titleWidth = mc.font.width(title);
-        event.drawContext.drawString(mc.font, title, centerX - titleWidth / 2, top + 22, 0xFFFF3333, true);
+        drawCentered(event, "WATCHING YOU", x, y + 22, 0xFFFF3333);
+        drawCentered(event, alert.name, x, y + 47, 0xFFFFFFFF);
+        drawCentered(event, "ĐANG THEO DÕI BẠN!", x, y + 68, 0xFFFF3333);
+    }
 
-        int nameWidth = mc.font.width(alert.playerName);
-        event.drawContext.drawString(mc.font, alert.playerName, centerX - nameWidth / 2, top + 47, 0xFFFFFFFF, true);
+    private void drawCentered(
+        Render2DEvent event,
+        String text,
+        int centerX,
+        int y,
+        int color
+    ) {
+        int width = mc.font.width(text);
 
-        String message = "ĐANG THEO DÕI BẠN!";
-        int messageWidth = mc.font.width(message);
-        event.drawContext.drawString(mc.font, message, centerX - messageWidth / 2, top + 68, 0xFFFF3333, true);
+        event.drawContext.drawString(
+            mc.font,
+            text,
+            centerX - width / 2,
+            y,
+            color,
+            true
+        );
     }
 
     private static final class Alert {
-        private final String playerName;
-        private final ResourceLocation skinTexture;
-        private int ticksLeft;
+        final String name;
+        final Identifier skin;
+        int ticks;
 
-        private Alert(String playerName, ResourceLocation skinTexture, int ticksLeft) {
-            this.playerName = playerName;
-            this.skinTexture = skinTexture;
-            this.ticksLeft = ticksLeft;
+        Alert(String name, Identifier skin, int ticks) {
+            this.name = name;
+            this.skin = skin;
+            this.ticks = ticks;
         }
     }
-                                     }
-
+}
