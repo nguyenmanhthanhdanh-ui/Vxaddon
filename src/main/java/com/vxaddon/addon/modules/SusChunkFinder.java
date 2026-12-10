@@ -11,7 +11,6 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
@@ -67,7 +66,7 @@ public class SusChunkFinder extends Module {
             .defaultValue(28)
             .min(28)
             .max(64)
-            .sliderMin(3)
+            .sliderMin(28)
             .sliderMax(64)
             .visible(vine::get)
             .build()
@@ -83,18 +82,32 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> suspiciousTerrain = sgGeneral.add(
         new BoolSetting.Builder()
             .name("suspicious-terrain")
-            .defaultValue(false)
+            .description("Count heuristic suspicious terrain blocks.")
+            .defaultValue(true)
             .build()
     );
 
-    private final Setting<Integer> distance = sgGeneral.add(
+    private final Setting<Integer> suspiciousBlockThreshold = sgGeneral.add(
         new IntSetting.Builder()
-            .name("distance")
-            .defaultValue(8)
-            .min(1)
-            .max(32)
-            .sliderMin(1)
-            .sliderMax(32)
+            .name("suspicious-block-threshold")
+            .description("Minimum suspicious blocks required per chunk.")
+            .defaultValue(35)
+            .min(15)
+            .max(35)
+            .sliderMin(15)
+            .sliderMax(35)
+            .build()
+    );
+
+    private final Setting<Integer> scanRadius = sgGeneral.add(
+        new IntSetting.Builder()
+            .name("scan-radius")
+            .description("Maximum scan radius in blocks.")
+            .defaultValue(255)
+            .min(16)
+            .max(255)
+            .sliderMin(16)
+            .sliderMax(255)
             .build()
     );
 
@@ -198,7 +211,7 @@ public class SusChunkFinder extends Module {
     private final List<ScanTask> scanQueue = new ArrayList<>();
     private final Set<ChunkPos> queuedChunks = new HashSet<>();
 
-    private ClientLevel lastLevel;
+    private net.minecraft.client.multiplayer.ClientLevel lastLevel;
     private int lastSettingsHash = Integer.MIN_VALUE;
     private long worldTick;
 
@@ -240,7 +253,8 @@ public class SusChunkFinder extends Module {
             vineLength.get(),
             storage.get(),
             suspiciousTerrain.get(),
-            sensitivity.get()
+            sensitivity.get(),
+            suspiciousBlockThreshold.get()
         );
     }
 
@@ -261,7 +275,10 @@ public class SusChunkFinder extends Module {
         int settingsHash = getScanSettingsHash();
 
         if (settingsHash != lastSettingsHash) {
-            clearAllData();
+            // Preserve old findings, but rescan using new settings.
+            lastScanTime.clear();
+            scanQueue.clear();
+            queuedChunks.clear();
             lastSettingsHash = settingsHash;
         }
 
@@ -269,8 +286,6 @@ public class SusChunkFinder extends Module {
             mc.player.blockPosition()
         );
 
-        removeChunksOutsideRange(playerChunk);
-        removeUnloadedChunks();
         queueNearbyChunks(playerChunk);
         scanLoadedChunks(playerChunk);
     }
@@ -278,10 +293,18 @@ public class SusChunkFinder extends Module {
     // Chunk range
 
     private boolean isWithinRange(ChunkPos chunk, ChunkPos center) {
-        int range = distance.get();
+        double radius = scanRadius.get();
 
-        return Math.abs(chunk.x - center.x) <= range
-            && Math.abs(chunk.z - center.z) <= range;
+        double centerX = center.getMinBlockX() + 8.0;
+        double centerZ = center.getMinBlockZ() + 8.0;
+
+        double chunkX = chunk.getMinBlockX() + 8.0;
+        double chunkZ = chunk.getMinBlockZ() + 8.0;
+
+        double dx = chunkX - centerX;
+        double dz = chunkZ - centerZ;
+
+        return dx * dx + dz * dz <= radius * radius;
     }
 
     private long getChunkDistanceSquared(ChunkPos a, ChunkPos b) {
@@ -289,46 +312,6 @@ public class SusChunkFinder extends Module {
         long dz = (long) a.z - b.z;
 
         return dx * dx + dz * dz;
-    }
-
-    private void removeChunksOutsideRange(ChunkPos center) {
-        cache.keySet().removeIf(
-            chunk -> !isWithinRange(chunk, center)
-        );
-
-        lastScanTime.keySet().removeIf(
-            chunk -> !isWithinRange(chunk, center)
-        );
-
-        scanQueue.removeIf(
-            task -> !isWithinRange(task.chunk, center)
-        );
-
-        rebuildQueuedChunks();
-    }
-
-    private void removeUnloadedChunks() {
-        cache.keySet().removeIf(
-            chunk -> !isChunkLoaded(chunk)
-        );
-
-        lastScanTime.keySet().removeIf(
-            chunk -> !isChunkLoaded(chunk)
-        );
-
-        scanQueue.removeIf(
-            task -> !isChunkLoaded(task.chunk)
-        );
-
-        rebuildQueuedChunks();
-    }
-
-    private void rebuildQueuedChunks() {
-        queuedChunks.clear();
-
-        for (ScanTask task : scanQueue) {
-            queuedChunks.add(task.chunk);
-        }
     }
 
     private boolean isChunkLoaded(ChunkPos pos) {
@@ -346,7 +329,7 @@ public class SusChunkFinder extends Module {
     // Queue
 
     private void queueNearbyChunks(ChunkPos center) {
-        int range = distance.get();
+        int range = (scanRadius.get() + 15) / 16;
 
         List<ChunkPos> candidates = new ArrayList<>();
 
@@ -357,6 +340,7 @@ public class SusChunkFinder extends Module {
                     center.z + z
                 );
 
+                if (!isWithinRange(pos, center)) continue;
                 if (queuedChunks.contains(pos)) continue;
                 if (!isChunkLoaded(pos)) continue;
 
@@ -379,17 +363,15 @@ public class SusChunkFinder extends Module {
             )
         );
 
+        int minY = mc.level.getMinY();
+        int maxY = Math.min(-29, mc.level.getMaxY());
+
+        if (minY >= maxY) return;
+
         for (ChunkPos pos : candidates) {
             if (queuedChunks.contains(pos)) continue;
 
-            scanQueue.add(
-                new ScanTask(
-                    pos,
-                    mc.level.getMinY(),
-                    mc.level.getMaxY()
-                )
-            );
-
+            scanQueue.add(new ScanTask(pos, minY, maxY));
             queuedChunks.add(pos);
         }
     }
@@ -413,8 +395,6 @@ public class SusChunkFinder extends Module {
 
             if (!isChunkLoaded(task.chunk)) {
                 queuedChunks.remove(task.chunk);
-                cache.remove(task.chunk);
-                lastScanTime.remove(task.chunk);
                 continue;
             }
 
@@ -444,7 +424,11 @@ public class SusChunkFinder extends Module {
 
     private void finishScan(ScanTask task) {
         Detection previous = cache.get(task.chunk);
-        Detection detection = task.finish(sensitivity.get());
+
+        Detection detection = task.finish(
+            sensitivity.get(),
+            suspiciousBlockThreshold.get()
+        );
 
         boolean kelpGrowth = kelp.get()
             && previous != null
@@ -459,8 +443,24 @@ public class SusChunkFinder extends Module {
                 && previous.getFound("Kelp") != null
                 && detection.kelpCount > 0
         ) {
-            detection.found.add(
-                previous.getFound("Kelp")
+            detection.found.add(previous.getFound("Kelp"));
+        }
+
+        if (previous != null) {
+            for (Found old : previous.found) {
+                if (!detection.contains(old)) {
+                    detection.found.add(old);
+                }
+            }
+
+            detection.suspiciousBlockCount = Math.max(
+                detection.suspiciousBlockCount,
+                previous.suspiciousBlockCount
+            );
+
+            detection.suspicion = Math.max(
+                detection.suspicion,
+                previous.suspicion
             );
         }
 
@@ -474,9 +474,27 @@ public class SusChunkFinder extends Module {
             }
         }
 
+        boolean newSuspicion = detection.suspicion > 0
+            && (
+                previous == null
+                    || detection.suspicion > previous.suspicion
+            );
+
         cache.put(task.chunk, detection);
         lastScanTime.put(task.chunk, worldTick);
         queuedChunks.remove(task.chunk);
+
+        if (newSuspicion && chatFeedback.get()) {
+            info(
+                "SUS %d%% | %d suspicious blocks | Chunk %d, %d",
+                detection.suspicion,
+                detection.suspiciousBlockCount,
+                task.chunk.x,
+                task.chunk.z
+            );
+
+            playFeedbackSound();
+        }
 
         if (kelpGrowth && chatFeedback.get()) {
             info(
@@ -547,6 +565,7 @@ public class SusChunkFinder extends Module {
                 && isSuspiciousTerrain(state)
         ) {
             task.add("Suspicious Terrain", pos);
+            task.markSuspicious(pos);
         }
     }
 
@@ -557,9 +576,7 @@ public class SusChunkFinder extends Module {
         int requiredLength = vineLength.get();
 
         for (int y = 1; y < requiredLength; y++) {
-            BlockPos check = pos.below(y);
-
-            if (!mc.level.getBlockState(check).is(Blocks.VINE)) {
+            if (!mc.level.getBlockState(pos.below(y)).is(Blocks.VINE)) {
                 break;
             }
 
@@ -567,9 +584,7 @@ public class SusChunkFinder extends Module {
         }
 
         for (int y = 1; y < requiredLength; y++) {
-            BlockPos check = pos.above(y);
-
-            if (!mc.level.getBlockState(check).is(Blocks.VINE)) {
+            if (!mc.level.getBlockState(pos.above(y)).is(Blocks.VINE)) {
                 break;
             }
 
@@ -591,7 +606,7 @@ public class SusChunkFinder extends Module {
             || block instanceof ShulkerBoxBlock;
     }
 
-    // Terrain detection
+    // Terrain heuristic
 
     private boolean isSuspiciousTerrain(BlockState state) {
         return state.is(Blocks.COBBLESTONE)
@@ -615,6 +630,34 @@ public class SusChunkFinder extends Module {
             || state.is(Blocks.IRON_BARS)
             || state.is(Blocks.RAIL)
             || state.is(Blocks.POWERED_RAIL);
+    }
+
+    // SUS score
+
+    private static int calculateSuspicion(int count) {
+        if (count < 15) return 0;
+
+        if (count <= 19) {
+            return 40 + Math.round((count - 15) * 9.0f / 4.0f);
+        }
+
+        if (count <= 24) {
+            return 50 + Math.round((count - 20) * 9.0f / 4.0f);
+        }
+
+        if (count <= 29) {
+            return 60 + Math.round((count - 25) * 9.0f / 4.0f);
+        }
+
+        if (count <= 34) {
+            return 70 + Math.round((count - 30) * 9.0f / 4.0f);
+        }
+
+        if (count <= 44) {
+            return 80 + count - 35;
+        }
+
+        return Math.min(99, 90 + count - 45);
     }
 
     // Feedback
@@ -660,10 +703,6 @@ public class SusChunkFinder extends Module {
             opacity.get()
         );
 
-        ChunkPos playerChunk = new ChunkPos(
-            mc.player.blockPosition()
-        );
-
         Vec3 camera = mc.gameRenderer
             .getMainCamera()
             .position();
@@ -672,9 +711,12 @@ public class SusChunkFinder extends Module {
             ChunkPos chunk = entry.getKey();
             Detection detection = entry.getValue();
 
-            if (detection.found.isEmpty()) continue;
-            if (!isWithinRange(chunk, playerChunk)) continue;
-            if (!isChunkLoaded(chunk)) continue;
+            if (
+                detection.found.isEmpty()
+                    && detection.suspicion == 0
+            ) {
+                continue;
+            }
 
             int x = chunk.getMinBlockX();
             int z = chunk.getMinBlockZ();
@@ -688,142 +730,159 @@ public class SusChunkFinder extends Module {
                     base,
                     shapeMode.get(),
                     0
-                );
-            }
+                )            }
 
-            if (tracers.get()) {
-                event.renderer.line(
-                    camera.x,
-                    camera.y,
-                    camera.z,
-                    x + 8,
-                    y,
-                    z + 8,
-                    base
-                );
-            }
-        }
-    }
+            if (tracers.get()) {
+                event.renderer.line(
+                    camera.x, camera.y, camera.z,
+                    x + 8, y, z + 8,
+                    base
+                );
+            }
+        }
+    }
 
-    // Detection data
+    // Detection data
 
-    private static class Detection {
-        private final List<Found> found = new ArrayList<>();
+    private static class Found {
+        public final String name;
+        public final BlockPos pos;
 
-        private int kelpCount;
-        private BlockPos firstKelpPos;
+        public Found(String name, BlockPos pos) {
+            this.name = name;
+            this.pos = pos.immutable();
+        }
+    }
 
-        private Found getFound(String name) {
-            for (Found item : found) {
-                if (item.name.equals(name)) {
-                    return item;
-                }
-            }
+    private static class Detection {
+        public final List<Found> found = new ArrayList<>();
+        public final Set<BlockPos> suspiciousPositions = new HashSet<>();
 
-            return null;
-        }
+        public int suspiciousBlockCount;
+        public int suspicion;
+        public int kelpCount;
+        public BlockPos firstKelpPos;
 
-        private boolean contains(Found target) {
-            for (Found item : found) {
-                if (
-                    item.name.equals(target.name)
-                        && item.pos.equals(target.pos)
-                ) {
-                    return true;
-                }
-            }
+        public boolean contains(Found target) {
+            for (Found entry : found) {
+                if (
+                    entry.name.equals(target.name)
+                        && entry.pos.equals(target.pos)
+                ) {
+                    return true;
+                }
+            }
 
-            return false;
-        }
-    }
+            return false;
+        }
 
-    private static class Found {
-        private final String name;
-        private final BlockPos pos;
+        public Found getFound(String name) {
+            for (Found entry : found) {
+                if (entry.name.equals(name)) {
+                    return entry;
+                }
+            }
 
-        private Found(String name, BlockPos pos) {
-            this.name = name;
-            this.pos = pos.immutable();
-        }
-    }
+            return null;
+        }
+    }
 
-    // Scan task
-    
-    private static class ScanTask {
-        private final ChunkPos chunk;
-        private final int minY;
-        private final int maxY;
+    // Scan task
 
-        private int index;
+    private class ScanTask {
+        public final ChunkPos chunk;
+        private final int minY;
+        private final int maxY;
 
-        private final Map<String, Integer> counts = new LinkedHashMap<>();
-        private final Map<String, BlockPos> firstPositions = new LinkedHashMap<>();
+        private int x;
+        private int y;
+        private int z;
 
-        private int kelpCount;
-        private BlockPos firstKelpPos;
+        private final Detection detection = new Detection();
 
-        private ScanTask(ChunkPos chunk, int minY, int maxY) {
-            this.chunk = chunk;
-            this.minY = minY;
-            this.maxY = maxY;
-            this.index = 0;
-        }
+        public ScanTask(
+            ChunkPos chunk,
+            int minY,
+            int maxY
+        ) {
+            this.chunk = chunk;
+            this.minY = minY;
+            this.maxY = maxY;
 
-        private boolean finished() {
-            return index >= 256 * (maxY - minY);
-        }
+            this.x = 0;
+            this.y = minY;
+            this.z = 0;
+        }
 
-        private BlockPos nextPosition() {
-            if (finished()) return null;
+        public boolean finished() {
+            return y >= maxY;
+        }
 
-            int localX = index % 16;
-            int localZ = (index / 16) % 16;
-            int y = minY + index / 256;
+        public BlockPos nextPosition() {
+            if (finished()) return null;
 
-            index++;
+            BlockPos pos = new BlockPos(
+                chunk.getMinBlockX() + x,
+                y,
+                chunk.getMinBlockZ() + z
+            );
 
-            return new BlockPos(
-                chunk.getMinBlockX() + localX,
-                y,
-                chunk.getMinBlockZ() + localZ
-            );
-        }
+            x++;
 
-        private void add(String name, BlockPos pos) {
-            counts.merge(name, 1, Integer::sum);
-            firstPositions.putIfAbsent(name, pos.immutable());
-        }
+            if (x >= 16) {
+                x = 0;
+                z++;
+            }
 
-        private void addKelp(BlockPos pos) {
-            kelpCount++;
+            if (z >= 16) {
+                z = 0;
+                y++;
+            }
 
-            if (firstKelpPos == null) {
-                firstKelpPos = pos.immutable();
-            }
-        }
+            return pos;
+        }
 
-        private Detection finish(int sensitivity) {
-            Detection detection = new Detection();
+        public void add(String name, BlockPos pos) {
+            for (Found entry : detection.found) {
+                if (
+                    entry.name.equals(name)
+                        && entry.pos.equals(pos)
+                ) {
+                    return;
+                }
+            }
 
-            detection.kelpCount = kelpCount;
-            detection.firstKelpPos = firstKelpPos;
+            detection.found.add(
+                new Found(name, pos)
+            );
+        }
 
-            for (Map.Entry<String, Integer> entry : counts.entrySet()) {
-                if (entry.getValue() >= sensitivity) {
-                    BlockPos pos = firstPositions.get(entry.getKey());
+        public void addKelp(BlockPos pos) {
+            detection.kelpCount++;
 
-                    if (pos != null) {
-                        detection.found.add(
-                            new Found(entry.getKey(), pos)
-                        );
-                    }
-                }
-            }
+            if (detection.firstKelpPos == null) {
+                detection.firstKelpPos = pos.immutable();
+            }
+        }
 
-            return detection;
-        }
-    }
+        public void markSuspicious(BlockPos pos) {
+            detection.suspiciousPositions.add(pos.immutable());
+        }
+
+        public Detection finish(
+            int sensitivity,
+            int threshold
+        ) {
+            detection.suspiciousBlockCount =
+                detection.suspiciousPositions.size();
+
+            if (detection.suspiciousBlockCount >= threshold) {
+                detection.suspicion = calculateSuspicion(
+                    detection.suspiciousBlockCount
+                );
+            }
+
+            return detection;
+        }
+    }
 }
-
-
- 
