@@ -317,5 +317,4 @@ public class VxDebug extends Module {
             tracer
         );
     }
-    }
-            
+}
