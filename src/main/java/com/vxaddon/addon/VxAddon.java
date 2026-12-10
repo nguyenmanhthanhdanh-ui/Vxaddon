@@ -22,6 +22,9 @@ public class VxAddon extends MeteorAddon {
     public void onInitialize() {
         LOG.info("Initializing VxAddon...");
 
+        // Always-on spectator warning (not a Meteor module).
+        new SpectatorWatcher();
+
         Modules modules = Modules.get();
 
         modules.add(new SusChunkFinder());
