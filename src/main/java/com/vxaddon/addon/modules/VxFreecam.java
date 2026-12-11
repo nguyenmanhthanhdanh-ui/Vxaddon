@@ -75,6 +75,9 @@ public class VxFreecam extends Module {
     private void onTick(TickEvent.Pre event) {
         if (mc.player == null || mc.options == null) return;
 
+        // Keep the real player stationary while only the camera is moving.
+        mc.player.setDeltaMovement(Vec3.ZERO);
+
         prevPos.set(pos);
         prevYaw = yaw;
         prevPitch = pitch;
