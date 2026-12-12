@@ -21,8 +21,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.*;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.ChestType;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -123,7 +121,7 @@ public class VxStorageESP extends Module {
     private final Setting<SettingColor> other = sgGeneral.add(
         new ColorSetting.Builder()
             .name("other")
-            .description("Màu furnace, dispenser, dropper, hopper, v.v.")
+            .description("Màu furnace, dispenser, dropper, hopper và các block khác")
             .defaultValue(new SettingColor(140, 140, 140, 255))
             .build()
     );
@@ -139,7 +137,7 @@ public class VxStorageESP extends Module {
     private final Setting<SettingColor> openedColor = sgOpened.add(
         new ColorSetting.Builder()
             .name("opened-color")
-            .description("Màu riêng cho container đã mở. Opacity 0 dùng màu mặc định.")
+            .description("Màu riêng cho container đã mở")
             .defaultValue(new SettingColor(203, 90, 203, 0))
             .build()
     );
@@ -156,7 +154,7 @@ public class VxStorageESP extends Module {
         super(
             VxAddon.CATEGORY,
             "vx-storage-esp",
-            "ESP cho chest, barrel, shulker, ender chest, furnace, hopper và các storage block khác."
+            "ESP cho chest, barrel, shulker, ender chest, furnace, hopper và storage block khác."
         );
     }
 
@@ -217,21 +215,21 @@ public class VxStorageESP extends Module {
         interactedBlocks.add(pos.immutable());
 
         if (blockEntity instanceof ChestBlockEntity) {
-            BlockState state = blockEntity.getBlockState();
+            var state = blockEntity.getBlockState();
 
             if (!state.hasProperty(ChestBlock.TYPE) ||
                 !state.hasProperty(ChestBlock.FACING)) {
                 return;
             }
 
-            ChestType chestType = state.getValue(ChestBlock.TYPE);
+            var chestType = state.getValue(ChestBlock.TYPE);
             Direction facing = state.getValue(ChestBlock.FACING);
 
-            if (chestType == ChestType.LEFT) {
+            if (chestType == net.minecraft.world.level.block.state.properties.ChestType.LEFT) {
                 interactedBlocks.add(
                     pos.relative(facing.getClockWise()).immutable()
                 );
-            } else if (chestType == ChestType.RIGHT) {
+            } else if (chestType == net.minecraft.world.level.block.state.properties.ChestType.RIGHT) {
                 interactedBlocks.add(
                     pos.relative(facing.getCounterClockWise()).immutable()
                 );
@@ -252,14 +250,13 @@ public class VxStorageESP extends Module {
             if (opened && hideOpened.get()) continue;
 
             resolveBlockEntityColor(blockEntity);
+            if (!shouldRender) continue;
 
             if (opened && openedColor.get().a > 0) {
                 lineColor.set(openedColor.get());
                 sideColor.set(openedColor.get());
                 sideColor.a = fillOpacity.get();
             }
-
-            if (!shouldRender) continue;
 
             double x = pos.getX() + 0.5;
             double y = pos.getY() + 0.5;
@@ -309,38 +306,37 @@ public class VxStorageESP extends Module {
         double z1 = pos.getZ();
 
         double x2 = x1 + 1.0;
-        double y2 = y1 + 1.0;
+        double y2 = pos.getY() + 1.0;
         double z2 = z1 + 1.0;
 
-        int direction = 0;
+        byte direction = 0;
+
+        if (blockEntity instanceof ChestBlockEntity) {
+            var state = mc.level.getBlockState(pos);
+
+            if (state.is(Blocks.CHEST) || state.is(Blocks.TRAPPED_CHEST)) {
+                Direction facing = state.getValue(ChestBlock.FACING);
+                direction = Dir.get(facing);
+            }
+        }
 
         if (blockEntity instanceof ChestBlockEntity ||
             blockEntity instanceof EnderChestBlockEntity) {
 
-            BlockState state = mc.level.getBlockState(pos);
+            double offset = 0.0625;
 
-            if (state.is(Blocks.CHEST) ||
-                state.is(Blocks.TRAPPED_CHEST)) {
+            if (Dir.isNot(direction, (byte) 32)) x1 += offset;
+            if (Dir.isNot(direction, (byte) 8)) z1 += offset;
+            if (Dir.isNot(direction, (byte) 64)) x2 -= offset;
 
-                Direction facing = state.getValue(ChestBlock.FACING);
+            y2 -= offset * 2.0;
 
-                direction = Dir.get(facing);
-
-                double offset = 0.0625;
-
-                if (Dir.isNot(direction, 32)) x1 += offset;
-                if (Dir.isNot(direction, 8)) z1 += offset;
-                if (Dir.isNot(direction, 64)) x2 -= offset;
-
-                y2 -= offset * 2.0;
-
-                if (Dir.isNot(direction, 16)) z2 -= offset;
-            }
+            if (Dir.isNot(direction, (byte) 16)) z2 -= offset;
         }
 
         event.renderer.box(
             x1,
-            y1,
+            pos.getY(),
             z1,
             x2,
             y2,
@@ -351,5 +347,5 @@ public class VxStorageESP extends Module {
             direction
         );
     }
-    }
-    
+        }
+                                                          
