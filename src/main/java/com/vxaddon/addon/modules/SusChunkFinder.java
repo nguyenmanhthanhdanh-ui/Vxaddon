@@ -4,6 +4,10 @@ package com.vxaddon.addon.modules;
 import com.vxaddon.addon.VxAddon;
 
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
+import meteordevelopment.meteorclient.events.render.Render2DEvent;
+import meteordevelopment.meteorclient.renderer.text.TextRenderer;
+import meteordevelopment.meteorclient.utils.Utils;
+import meteordevelopment.meteorclient.utils.render.NametagUtils;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
@@ -14,6 +18,7 @@ import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -23,6 +28,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.sounds.SoundEvents;
 
 import java.util.*;
+import org.joml.Vector3d;
 
 public class SusChunkFinder extends Module {
     private static final int RESCAN_INTERVAL = 100;
@@ -80,10 +86,24 @@ public class SusChunkFinder extends Module {
             .build()
     );
 
-    private final Setting<Boolean> suspiciousTerrain = sgGeneral.add(
+    private final Setting<Boolean> playerChunkEnabled = sgGeneral.add(
         new BoolSetting.Builder()
-            .name("suspicious-terrain")
+            .name("player-chunk")
+            .description("Tracks repeated player arrivals in the same chunk.")
             .defaultValue(false)
+            .build()
+    );
+
+    private final Setting<Integer> playerChunkThreshold = sgGeneral.add(
+        new IntSetting.Builder()
+            .name("player-chunk-threshold")
+            .description("Number of observed arrivals required to mark a chunk.")
+            .defaultValue(3)
+            .min(2)
+            .max(10)
+            .sliderMin(2)
+            .sliderMax(10)
+            .visible(playerChunkEnabled::get)
             .build()
     );
 
@@ -131,7 +151,6 @@ public class SusChunkFinder extends Module {
         new BoolSetting.Builder()
             .name("feedback-sound")
             .defaultValue(true)
-            .visible(chatFeedback::get)
             .build()
     );
 
@@ -195,12 +214,16 @@ public class SusChunkFinder extends Module {
     private final Map<ChunkPos, Detection> cache = new HashMap<>();
     private final Map<ChunkPos, Long> lastScanTime = new HashMap<>();
 
+    private final Map<UUID, PlayerTrack> playerTracks = new HashMap<>();
+    private final Map<ChunkPos, PlayerChunkData> playerChunkCache = new HashMap<>();
+
     private final List<ScanTask> scanQueue = new ArrayList<>();
     private final Set<ChunkPos> queuedChunks = new HashSet<>();
 
     private ClientLevel lastLevel;
     private int lastSettingsHash = Integer.MIN_VALUE;
     private long worldTick;
+    private final Vector3d labelPos = new Vector3d();
 
     public SusChunkFinder() {
         super(
@@ -225,6 +248,12 @@ public class SusChunkFinder extends Module {
     }
 
     private void clearAllData() {
+        clearScanData();
+        playerTracks.clear();
+        playerChunkCache.clear();
+    }
+
+    private void clearScanData() {
         cache.clear();
         lastScanTime.clear();
         scanQueue.clear();
@@ -239,7 +268,8 @@ public class SusChunkFinder extends Module {
             vine.get(),
             vineLength.get(),
             storage.get(),
-            suspiciousTerrain.get(),
+            playerChunkEnabled.get(),
+            playerChunkThreshold.get(),
             sensitivity.get()
         );
     }
@@ -253,9 +283,9 @@ public class SusChunkFinder extends Module {
         worldTick++;
 
         if (lastLevel != mc.level) {
-            clearAllData();
+            // Keep Player Chunk history across a client-world reconnect.
+            clearScanData();
             lastLevel = mc.level;
-            lastSettingsHash = Integer.MIN_VALUE;
         }
 
         int settingsHash = getScanSettingsHash();
@@ -263,6 +293,10 @@ public class SusChunkFinder extends Module {
         if (settingsHash != lastSettingsHash) {
             clearAllData();
             lastSettingsHash = settingsHash;
+        }
+
+        if (playerChunkEnabled.get()) {
+            updatePlayerChunkHistory();
         }
 
         ChunkPos playerChunk = new ChunkPos(
@@ -542,12 +576,6 @@ public class SusChunkFinder extends Module {
             task.add("Storage", pos);
         }
 
-        if (
-            suspiciousTerrain.get()
-                && isSuspiciousTerrain(state)
-        ) {
-            task.add("Suspicious Terrain", pos);
-        }
     }
 
     // Vine detection
@@ -591,239 +619,107 @@ public class SusChunkFinder extends Module {
             || block instanceof ShulkerBoxBlock;
     }
 
-    // Terrain detection
+    // Player Chunk history
 
-    private boolean isSuspiciousTerrain(BlockState state) {
-        return state.is(Blocks.COBBLESTONE)
-            || state.is(Blocks.MOSSY_COBBLESTONE)
-            || state.is(Blocks.STONE_BRICKS)
-            || state.is(Blocks.CRACKED_STONE_BRICKS)
-            || state.is(Blocks.MOSSY_STONE_BRICKS)
-            || state.is(Blocks.OAK_PLANKS)
-            || state.is(Blocks.SPRUCE_PLANKS)
-            || state.is(Blocks.BIRCH_PLANKS)
-            || state.is(Blocks.JUNGLE_PLANKS)
-            || state.is(Blocks.ACACIA_PLANKS)
-            || state.is(Blocks.DARK_OAK_PLANKS)
-            || state.is(Blocks.MANGROVE_PLANKS)
-            || state.is(Blocks.CHERRY_PLANKS)
-            || state.is(Blocks.BAMBOO_PLANKS)
-            || state.is(Blocks.GLASS)
-            || state.is(Blocks.TORCH)
-            || state.is(Blocks.LANTERN)
-            || state.is(Blocks.LADDER)
-            || state.is(Blocks.IRON_BARS)
-            || state.is(Blocks.RAIL)
-            || state.is(Blocks.POWERED_RAIL);
+    private static final long PLAYER_RETURN_GAP_MS = 5_000L;
+    private static final double PLAYER_TELEPORT_DISTANCE_SQUARED = 256.0;
+
+    private void updatePlayerChunkHistory() {
+        if (mc.level == null || mc.player == null) return;
+
+        long now = System.currentTimeMillis();
+
+        for (Player player : mc.level.players()) {
+            if (player == mc.player || player.isRemoved()) continue;
+
+            UUID id = player.getUUID();
+            ChunkPos currentChunk = new ChunkPos(player.blockPosition());
+            PlayerTrack track = playerTracks.computeIfAbsent(id, ignored -> new PlayerTrack());
+
+            boolean firstSeen = track.lastChunk == null;
+            boolean changedChunk = !firstSeen && !track.lastChunk.equals(currentChunk);
+            boolean returnedToSameChunk = !firstSeen
+                && !changedChunk
+                && now - track.lastSeenAt >= PLAYER_RETURN_GAP_MS;
+            boolean sameChunkTeleport = !firstSeen
+                && !changedChunk
+                && track.lastPosition != null
+                && track.lastPosition.distanceToSqr(player.position())
+                    > PLAYER_TELEPORT_DISTANCE_SQUARED;
+
+            if (firstSeen || changedChunk || returnedToSameChunk || sameChunkTeleport) {
+                recordPlayerChunkVisit(
+                    id,
+                    player.getName().getString(),
+                    currentChunk,
+                    player.blockPosition()
+                );
+            }
+
+            track.lastChunk = currentChunk;
+            track.lastSeenAt = now;
+            track.lastPosition = player.position();
+        }
+    }
+
+    private void recordPlayerChunkVisit(
+        UUID playerId,
+        String playerName,
+        ChunkPos chunk,
+        BlockPos position
+    ) {
+        PlayerChunkData data = playerChunkCache.computeIfAbsent(
+            chunk,
+            ignored -> new PlayerChunkData()
+        );
+        PlayerVisit visit = data.players.computeIfAbsent(
+            playerId,
+            ignored -> new PlayerVisit()
+        );
+
+        visit.name = playerName;
+        visit.count++;
+        visit.lastPosition = position.immutable();
+
+        if (!visit.alerted && visit.count >= playerChunkThreshold.get()) {
+            visit.alerted = true;
+
+            if (chatFeedback.get()) {
+                info(
+                    "Player Chunk: %s appeared %d times | Chunk %d, %d | X:%d Y:%d Z:%d",
+                    playerName,
+                    visit.count,
+                    chunk.x,
+                    chunk.z,
+                    position.getX(),
+                    position.getY(),
+                    position.getZ()
+                );
+            }
+
+            playFeedbackSound();
+        }
     }
 
     // Feedback
 
     private void sendFeedback(List<Found> findings) {
-        if (!chatFeedback.get() || findings.isEmpty()) return;
+        if (findings.isEmpty()) return;
 
-        for (Found found : findings) {
-            info(
-                "%s: X:%d Y:%d Z:%d",
-                found.name,
-                found.pos.getX(),
-                found.pos.getY(),
-                found.pos.getZ()
-            );
+        if (chatFeedback.get()) {
+            for (Found found : findings) {
+                info(
+                    "%s: X:%d Y:%d Z:%d",
+                    found.name,
+                    found.pos.getX(),
+                    found.pos.getY(),
+                    found.pos.getZ()
+                );
+            }
         }
 
         playFeedbackSound();
     }
 
     private void playFeedbackSound() {
-        if (!feedbackSound.get() || mc.player == null) return;
-
-        mc.player.playSound(
-            SoundEvents.NOTE_BLOCK_PLING.value(),
-            0.8f,
-            1.4f
-        );
-    }
-
-    // Rendering
-
-    @EventHandler
-    private void onRender(Render3DEvent event) {
-        if (mc.player == null || mc.level == null) return;
-
-        SettingColor base = color.get();
-
-        SettingColor fill = new SettingColor(
-            base.r,
-            base.g,
-            base.b,
-            opacity.get()
-        );
-
-        ChunkPos playerChunk = new ChunkPos(
-            mc.player.blockPosition()
-        );
-
-        Vec3 camera = mc.gameRenderer
-            .getMainCamera()
-            .position();
-
-        for (Map.Entry<ChunkPos, Detection> entry : cache.entrySet()) {
-            ChunkPos chunk = entry.getKey();
-            Detection detection = entry.getValue();
-
-            if (detection.found.isEmpty()) continue;
-            if (!isWithinRange(chunk, playerChunk)) continue;
-            if (!isChunkLoaded(chunk)) continue;
-
-            int x = chunk.getMinBlockX();
-            int z = chunk.getMinBlockZ();
-            int y = showChunkHeight.get();
-
-            if (showChunk.get()) {
-                event.renderer.box(
-                    x, y, z,
-                    x + 16, y + 0.02, z + 16,
-                    fill,
-                    base,
-                    shapeMode.get(),
-                    0
-                );
-            }
-
-            if (tracers.get()) {
-                event.renderer.line(
-                    camera.x,
-                    camera.y,
-                    camera.z,
-                    x + 8,
-                    y,
-                    z + 8,
-                    base
-                );
-            }
-        }
-    }
-
-    // Detection data
-
-    private static class Detection {
-        private final List<Found> found = new ArrayList<>();
-
-        private int kelpCount;
-        private BlockPos firstKelpPos;
-
-        private Found getFound(String name) {
-            for (Found item : found) {
-                if (item.name.equals(name)) {
-                    return item;
-                }
-            }
-
-            return null;
-        }
-
-        private boolean contains(Found target) {
-            for (Found item : found) {
-                if (
-                    item.name.equals(target.name)
-                        && item.pos.equals(target.pos)
-                ) {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-    }
-
-    private static class Found {
-        private final String name;
-        private final BlockPos pos;
-
-        private Found(String name, BlockPos pos) {
-            this.name = name;
-            this.pos = pos.immutable();
-        }
-    }
-
-    // Scan task
-    
-    private static class ScanTask {
-        private final ChunkPos chunk;
-        private final int minY;
-        private final int maxY;
-
-        private int index;
-
-        private final Map<String, Integer> counts = new LinkedHashMap<>();
-        private final Map<String, BlockPos> firstPositions = new LinkedHashMap<>();
-
-        private int kelpCount;
-        private BlockPos firstKelpPos;
-
-        private ScanTask(ChunkPos chunk, int minY, int maxY) {
-            this.chunk = chunk;
-            this.minY = minY;
-            this.maxY = maxY;
-            this.index = 0;
-        }
-
-        private boolean finished() {
-            return index >= 256 * (maxY - minY);
-        }
-
-        private BlockPos nextPosition() {
-            if (finished()) return null;
-
-            int localX = index % 16;
-            int localZ = (index / 16) % 16;
-            int y = minY + index / 256;
-
-            index++;
-
-            return new BlockPos(
-                chunk.getMinBlockX() + localX,
-                y,
-                chunk.getMinBlockZ() + localZ
-            );
-        }
-
-        private void add(String name, BlockPos pos) {
-            counts.merge(name, 1, Integer::sum);
-            firstPositions.putIfAbsent(name, pos.immutable());
-        }
-
-        private void addKelp(BlockPos pos) {
-            kelpCount++;
-
-            if (firstKelpPos == null) {
-                firstKelpPos = pos.immutable();
-            }
-        }
-
-        private Detection finish(int sensitivity) {
-            Detection detection = new Detection();
-
-            detection.kelpCount = kelpCount;
-            detection.firstKelpPos = firstKelpPos;
-
-            for (Map.Entry<String, Integer> entry : counts.entrySet()) {
-                if (entry.getValue() >= sensitivity) {
-                    BlockPos pos = firstPositions.get(entry.getKey());
-
-                    if (pos != null) {
-                        detection.found.add(
-                            new Found(entry.getKey(), pos)
-                        );
-                    }
-                }
-            }
-
-            return detection;
-        }
-    }
-}
-
-
- 
+        if (!feedbackSo
