@@ -722,4 +722,273 @@ public class SusChunkFinder extends Module {
     }
 
     private void playFeedbackSound() {
-        if (!feedbackSo
+        if (!feedbackSound.get() || mc.player == null) return;
+
+        mc.player.playSound(
+            SoundEvents.NOTE_BLOCK_PLING.value(),
+            0.8f,
+            1.4f
+        );
+    }
+
+    // Rendering
+
+    @EventHandler
+    private void onRender(Render3DEvent event) {
+        if (mc.player == null || mc.level == null) return;
+
+        SettingColor base = color.get();
+
+        SettingColor fill = new SettingColor(
+            base.r,
+            base.g,
+            base.b,
+            opacity.get()
+        );
+
+        ChunkPos playerChunk = new ChunkPos(
+            mc.player.blockPosition()
+        );
+
+        Vec3 camera = mc.gameRenderer
+            .getMainCamera()
+            .position();
+
+        Set<ChunkPos> chunksToRender = new HashSet<>();
+
+        for (Map.Entry<ChunkPos, Detection> entry : cache.entrySet()) {
+            if (!entry.getValue().found.isEmpty()) {
+                chunksToRender.add(entry.getKey());
+            }
+        }
+
+        if (playerChunkEnabled.get()) {
+            for (Map.Entry<ChunkPos, PlayerChunkData> entry : playerChunkCache.entrySet()) {
+                if (entry.getValue().hasAlertedPlayer()) {
+                    chunksToRender.add(entry.getKey());
+                }
+            }
+        }
+
+        for (ChunkPos chunk : chunksToRender) {
+            if (!isWithinRange(chunk, playerChunk)) continue;
+            if (!isChunkLoaded(chunk)) continue;
+
+            int x = chunk.getMinBlockX();
+            int z = chunk.getMinBlockZ();
+            int y = showChunkHeight.get();
+
+            if (showChunk.get()) {
+                event.renderer.box(
+                    x, y, z,
+                    x + 16, y + 0.02, z + 16,
+                    fill,
+                    base,
+                    shapeMode.get(),
+                    0
+                );
+            }
+
+            if (tracers.get()) {
+                event.renderer.line(
+                    camera.x,
+                    camera.y,
+                    camera.z,
+                    x + 8,
+                    y,
+                    z + 8,
+                    base
+                );
+            }
+        }
+    }
+
+    // VX label centered over Player Chunk markers
+
+    @EventHandler
+    private void onRender2D(Render2DEvent event) {
+        if (!playerChunkEnabled.get() || !showChunk.get()) return;
+        if (mc.player == null || mc.level == null) return;
+
+        TextRenderer text = TextRenderer.get();
+        ChunkPos localChunk = new ChunkPos(mc.player.blockPosition());
+
+        for (Map.Entry<ChunkPos, PlayerChunkData> entry : playerChunkCache.entrySet()) {
+            ChunkPos chunk = entry.getKey();
+
+            if (!entry.getValue().hasAlertedPlayer()) continue;
+            if (!isWithinRange(chunk, localChunk)) continue;
+            if (!isChunkLoaded(chunk)) continue;
+
+            labelPos.set(
+                chunk.getMinBlockX() + 8.0,
+                showChunkHeight.get() + 0.35,
+                chunk.getMinBlockZ() + 8.0
+            );
+
+            if (!NametagUtils.to2D(labelPos, 1.0)) continue;
+
+            NametagUtils.begin(labelPos, event.drawContext);
+
+            text.beginBig();
+            text.render(
+                "VX",
+                -text.getWidth("VX", true) / 2,
+                0,
+                color.get(),
+                true
+            );
+            text.end();
+
+            NametagUtils.end(event.drawContext);
+        }
+    }
+
+    // Player Chunk data
+
+    private static class PlayerTrack {
+        private ChunkPos lastChunk;
+        private long lastSeenAt;
+        private Vec3 lastPosition;
+    }
+
+    private static class PlayerChunkData {
+        private final Map<UUID, PlayerVisit> players = new HashMap<>();
+
+        private boolean hasAlertedPlayer() {
+            for (PlayerVisit visit : players.values()) {
+                if (visit.alerted) return true;
+            }
+            return false;
+        }
+    }
+
+    private static class PlayerVisit {
+        private String name;
+        private int count;
+        private BlockPos lastPosition;
+        private boolean alerted;
+    }
+
+    // Detection data
+
+    private static class Detection {
+        private final List<Found> found = new ArrayList<>();
+
+        private int kelpCount;
+        private BlockPos firstKelpPos;
+
+        private Found getFound(String name) {
+            for (Found item : found) {
+                if (item.name.equals(name)) {
+                    return item;
+                }
+            }
+
+            return null;
+        }
+
+        private boolean contains(Found target) {
+            for (Found item : found) {
+                if (
+                    item.name.equals(target.name)
+                        && item.pos.equals(target.pos)
+                ) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private static class Found {
+        private final String name;
+        private final BlockPos pos;
+
+        private Found(String name, BlockPos pos) {
+            this.name = name;
+            this.pos = pos.immutable();
+        }
+    }
+
+    // Scan task
+    
+    private static class ScanTask {
+        private final ChunkPos chunk;
+        private final int minY;
+        private final int maxY;
+
+        private int index;
+
+        private final Map<String, Integer> counts = new LinkedHashMap<>();
+        private final Map<String, BlockPos> firstPositions = new LinkedHashMap<>();
+
+        private int kelpCount;
+        private BlockPos firstKelpPos;
+
+        private ScanTask(ChunkPos chunk, int minY, int maxY) {
+            this.chunk = chunk;
+            this.minY = minY;
+            this.maxY = maxY;
+            this.index = 0;
+        }
+
+        private boolean finished() {
+            return index >= 256 * (maxY - minY);
+        }
+
+        private BlockPos nextPosition() {
+            if (finished()) return null;
+
+            int localX = index % 16;
+            int localZ = (index / 16) % 16;
+            int y = minY + index / 256;
+
+            index++;
+
+            return new BlockPos(
+                chunk.getMinBlockX() + localX,
+                y,
+                chunk.getMinBlockZ() + localZ
+            );
+        }
+
+        private void add(String name, BlockPos pos) {
+            counts.merge(name, 1, Integer::sum);
+            firstPositions.putIfAbsent(name, pos.immutable());
+        }
+
+        private void addKelp(BlockPos pos) {
+            kelpCount++;
+
+            if (firstKelpPos == null) {
+                firstKelpPos = pos.immutable();
+            }
+        }
+
+        private Detection finish(int sensitivity) {
+            Detection detection = new Detection();
+
+            detection.kelpCount = kelpCount;
+            detection.firstKelpPos = firstKelpPos;
+
+            for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+                if (entry.getValue() >= sensitivity) {
+                    BlockPos pos = firstPositions.get(entry.getKey());
+
+                    if (pos != null) {
+                        detection.found.add(
+                            new Found(entry.getKey(), pos)
+                        );
+                    }
+                }
+            }
+
+            return detection;
+        }
+    }
+}
+
+
+ 
