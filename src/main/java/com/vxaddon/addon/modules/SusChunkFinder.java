@@ -736,7 +736,7 @@ public class SusChunkFinder extends Module {
             }
         }
 
-        if (playerChunk.get()) {
+        if (this.playerChunk.get()) {
             renderPlayerChunkMarkers(event, playerChunk, camera);
         }
     }
