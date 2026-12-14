@@ -1,4 +1,3 @@
-
 package com.vxaddon.addon;
 
 import com.mojang.logging.LogUtils;
@@ -33,6 +32,9 @@ public class VxAddon extends MeteorAddon {
         modules.add(new BlockEntitiesESP());
         modules.add(new PlayerDebug());
         modules.add(new VxFreecam());
+
+        // Stash Finder
+        modules.add(new StashFinder());
 
         // Vx Debug
         modules.add(new VxDebug());
