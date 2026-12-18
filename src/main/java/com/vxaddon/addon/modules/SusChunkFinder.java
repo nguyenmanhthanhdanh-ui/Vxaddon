@@ -46,7 +46,8 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> beeNest = sgGeneral.add(
         new BoolSetting.Builder()
             .name("bee-nest")
-            .defaultValue(false)
+            .description("Detects full bee nests and beehives (Honey Level 5).")
+            .defaultValue(true)
             .build()
     );
 
@@ -899,7 +900,11 @@ public class SusChunkFinder extends Module {
             detection.firstKelpPos = firstKelpPos;
 
             for (Map.Entry<String, Integer> entry : counts.entrySet()) {
-                if (entry.getValue() >= sensitivity) {
+                // A single full bee nest/hive is a valid finding.
+                // Other detection types continue to use the sensitivity setting.
+                int requiredCount = entry.getKey().equals("Bee Nest") ? 1 : sensitivity;
+
+                if (entry.getValue() >= requiredCount) {
                     BlockPos pos = firstPositions.get(entry.getKey());
 
                     if (pos != null) {
