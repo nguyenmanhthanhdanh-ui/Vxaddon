@@ -236,7 +236,7 @@ public class StashFinder extends Module {
         if (mc == null) return;
 
         SystemToast.add(
-            mc,
+            mc.getToastManager(),
             SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
             Component.literal("Stash Finders"),
             Component.literal(detail)
