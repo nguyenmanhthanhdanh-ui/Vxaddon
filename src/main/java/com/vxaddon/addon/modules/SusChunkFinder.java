@@ -9,16 +9,15 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BeehiveBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.client.multiplayer.PlayerInfo;
 
 import java.util.*;
 
@@ -30,7 +29,7 @@ public class SusChunkFinder extends Module {
     private final SettingGroup sgDeep = settings.createGroup("Deep Scan");
     private final SettingGroup sgDebug = settings.createGroup("Player Debug");
 
-    // ==================== DETECTION (storage đã bị xoá) ====================
+    // ==================== DETECTION (đã xoá storage) ====================
     private final Setting<Boolean> amethyst = sgGeneral.add(new BoolSetting.Builder()
         .name("amethyst").defaultValue(true).build());
 
@@ -52,14 +51,14 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> suspiciousTerrain = sgGeneral.add(new BoolSetting.Builder()
         .name("suspicious-terrain").defaultValue(false).build());
 
-    // distance = bán kính quét chunk quanh player
+    // distance = bán kính chunk quét quanh player
     private final Setting<Integer> distance = sgGeneral.add(new IntSetting.Builder()
         .name("distance").defaultValue(8).min(1).max(32)
         .sliderMin(1).sliderMax(32)
-        .description("Bán kính chunk quét quanh player (chunk nghi ngờ)")
+        .description("Bán kính chunk quét quanh player")
         .build());
 
-    // sensitivity = tổng số block nghi ngờ để chunk thành "sus"
+    // sensitivity = tổng số block nghi ngờ trong 1 chunk để báo chunk nghi ngờ
     private final Setting<Integer> sensitivity = sgGeneral.add(new IntSetting.Builder()
         .name("sensitivity").defaultValue(3).min(1).max(30)
         .sliderMin(1).sliderMax(30)
@@ -127,7 +126,7 @@ public class SusChunkFinder extends Module {
     // ==================== PLAYER DEBUG ====================
     private final Setting<Boolean> playerDebug = sgDebug.add(new BoolSetting.Builder()
         .name("player-debug").defaultValue(true)
-        .description("Phát hiện player khác tpa/logout/login/rtp/home/tp và đánh dấu chunk")
+        .description("Phát hiện player khác tpa/logout/login/rtp/home/tp")
         .build());
 
     private final Setting<Integer> teleportThreshold = sgDebug.add(new IntSetting.Builder()
@@ -201,10 +200,10 @@ public class SusChunkFinder extends Module {
     private final Map<ChunkPos, Long> alertTimes = new HashMap<>();
 
     // Player debug state
-    private final Map<UUID, String> knownPlayers = new HashMap<>();         // uuid -> name
-    private final Map<UUID, ChunkPos> lastChunk = new HashMap<>();          // uuid -> last chunk
-    private final Map<UUID, Vec3> lastPos = new HashMap<>();                // uuid -> last pos
-    private final Map<ChunkPos, DebugHit> debugChunks = new HashMap<>();    // chunk -> hit info
+    private final Map<UUID, String> knownPlayers = new HashMap<>();
+    private final Map<UUID, ChunkPos> lastChunk = new HashMap<>();
+    private final Map<UUID, Vec3> lastPos = new HashMap<>();
+    private final Map<ChunkPos, DebugHit> debugChunks = new HashMap<>();
 
     private net.minecraft.client.multiplayer.ClientLevel lastLevel;
     private int lastSettingsHash = Integer.MIN_VALUE;
@@ -295,16 +294,20 @@ public class SusChunkFinder extends Module {
     private void tickPlayerDebug() {
         if (mc.getConnection() == null) return;
 
-        // Tab list snapshot
         Set<UUID> present = new HashSet<>();
         Map<UUID, String> names = new HashMap<>();
+
         for (PlayerInfo info : mc.getConnection().getListedOnlinePlayers()) {
-            UUID id = info.getProfile().getId();
+            Object profile = info.getProfile();
+            UUID id = profileId(profile);
+            String name = profileName(profile);
+            if (id == null) continue;
+
             present.add(id);
-            names.put(id, info.getProfile().getName());
+            names.put(id, name);
         }
 
-        // LOGIN detection
+        // LOGIN
         if (debugLogin.get()) {
             for (UUID id : present) {
                 if (!knownPlayers.containsKey(id)) {
@@ -321,7 +324,7 @@ public class SusChunkFinder extends Module {
             }
         }
 
-        // LOGOUT detection
+        // LOGOUT
         if (debugLogout.get()) {
             Set<UUID> gone = new HashSet<>(knownPlayers.keySet());
             gone.removeAll(present);
@@ -339,7 +342,7 @@ public class SusChunkFinder extends Module {
             }
         }
 
-        // TELEPORT (tpa / rtp / home / tp) detection
+        // TELEPORT (tpa/rtp/home/tp)
         if (debugTeleport.get()) {
             int thresh = teleportThreshold.get();
             for (Player p : mc.level.players()) {
@@ -358,12 +361,10 @@ public class SusChunkFinder extends Module {
                             || prevChunk.x != curChunk.x
                             || prevChunk.z != curChunk.z;
 
-                        // Dịch chuyển xa và nhảy chunk → teleport
                         if (jumpedChunk) {
-                            String name = p.getGameProfile().getName();
+                            String name = p.getName().getString();
                             String type = classifyTeleport(prev, cur, d);
-                            markDebugChunk(curChunk, name,
-                                type + " (" + (int) d + "b)");
+                            markDebugChunk(curChunk, name, type + " (" + (int) d + "b)");
                             if (debugChat.get()) {
                                 info("§d[Debug] §f%s §e%s §7→ §f[%d, %d]",
                                     name, type, curChunk.x, curChunk.z);
@@ -374,9 +375,40 @@ public class SusChunkFinder extends Module {
 
                 lastPos.put(id, cur);
                 lastChunk.put(id, curChunk);
-                knownPlayers.putIfAbsent(id, p.getGameProfile().getName());
+                knownPlayers.putIfAbsent(id, p.getName().getString());
             }
         }
+    }
+
+    /** 1.21.5+ record accessor `id()` / cũ `getId()` — fallback an toàn bằng reflection */
+    private UUID profileId(Object profile) {
+        if (profile == null) return null;
+        try {
+            var m = profile.getClass().getMethod("id");
+            Object r = m.invoke(profile);
+            if (r instanceof UUID u) return u;
+        } catch (Throwable ignored) {}
+        try {
+            var m = profile.getClass().getMethod("getId");
+            Object r = m.invoke(profile);
+            if (r instanceof UUID u) return u;
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private String profileName(Object profile) {
+        if (profile == null) return "?";
+        try {
+            var m = profile.getClass().getMethod("name");
+            Object r = m.invoke(profile);
+            if (r instanceof String s) return s;
+        } catch (Throwable ignored) {}
+        try {
+            var m = profile.getClass().getMethod("getName");
+            Object r = m.invoke(profile);
+            if (r instanceof String s) return s;
+        } catch (Throwable ignored) {}
+        return "?";
     }
 
     private String classifyTeleport(Vec3 from, Vec3 to, double dist) {
@@ -474,17 +506,15 @@ public class SusChunkFinder extends Module {
         }
     }
 
+    // ==================== CHUNK VALIDITY ====================
     private boolean isChunkLoaded(ChunkPos pos) {
         if (mc.level == null) return false;
-        return mc.level.hasChunkAt(new BlockPos(
-            pos.getMinBlockX(), mc.level.getMinY(), pos.getMinBlockZ()));
+        return mc.level.getChunkSource().hasChunk(pos.x, pos.z);
     }
 
     private boolean isChunkFullyLoaded(ChunkPos pos) {
         if (mc.level == null) return false;
-        BlockPos p1 = new BlockPos(pos.getMinBlockX(), mc.level.getMinY(), pos.getMinBlockZ());
-        BlockPos p2 = new BlockPos(pos.getMaxBlockX(), mc.level.getMinY(), pos.getMaxBlockZ());
-        return mc.level.hasChunkAt(p1) && mc.level.hasChunkAt(p2);
+        return mc.level.getChunkSource().hasChunk(pos.x, pos.z);
     }
 
     private boolean isChunkVisited(ChunkPos pos) {
@@ -526,7 +556,6 @@ public class SusChunkFinder extends Module {
             budget -= processed;
 
             if (task.finished()) {
-                // sensitivity = tổng số block nghi ngờ
                 Detection detection = task.finishTotal(sensitivity.get());
                 if (!detection.found.isEmpty()) {
                     cache.put(task.chunk, detection);
@@ -636,7 +665,7 @@ public class SusChunkFinder extends Module {
         if (mc.player == null || mc.level == null) return;
 
         ChunkPos playerChunk = new ChunkPos(mc.player.blockPosition());
-        Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
+        Vec3 camera = cameraPos();
 
         // ---- Chunk nghi ngờ ----
         SettingColor base = color.get();
@@ -682,6 +711,22 @@ public class SusChunkFinder extends Module {
                 }
             }
         }
+    }
+
+    /** 1.21.5+ getPos() / cũ getPosition() — fallback reflection */
+    private Vec3 cameraPos() {
+        var cam = mc.gameRenderer.getMainCamera();
+        try {
+            var m = cam.getClass().getMethod("getPos");
+            Object r = m.invoke(cam);
+            if (r instanceof Vec3 v) return v;
+        } catch (Throwable ignored) {}
+        try {
+            var m = cam.getClass().getMethod("getPosition");
+            Object r = m.invoke(cam);
+            if (r instanceof Vec3 v) return v;
+        } catch (Throwable ignored) {}
+        return mc.player != null ? mc.player.getEyePosition() : Vec3.ZERO;
     }
 
     // ==================== DATA ====================
