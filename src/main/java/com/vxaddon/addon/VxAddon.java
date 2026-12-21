@@ -37,6 +37,7 @@ public class VxAddon extends MeteorAddon {
 
         // Vx Debug
         modules.add(new VxDebug());
+    }
 
     @Override
     public void onRegisterCategories() {
