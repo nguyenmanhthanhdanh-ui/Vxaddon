@@ -29,7 +29,7 @@ public class SusChunkFinder extends Module {
     private final SettingGroup sgDeep = settings.createGroup("Deep Scan");
     private final SettingGroup sgDebug = settings.createGroup("Player Debug");
 
-    // ==================== DETECTION (đã xoá storage) ====================
+    // ==================== DETECTION ====================
     private final Setting<Boolean> amethyst = sgGeneral.add(new BoolSetting.Builder()
         .name("amethyst").defaultValue(true).build());
 
@@ -51,6 +51,17 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> suspiciousTerrain = sgGeneral.add(new BoolSetting.Builder()
         .name("suspicious-terrain").defaultValue(false).build());
 
+    // ---- MIN VALUES (ẩn khỏi GUI, giá trị cố định) ----
+    private final Setting<Integer> minKelp = sgGeneral.add(new IntSetting.Builder()
+        .name("min-kelp").defaultValue(12).min(1).max(1000000)
+        .visible(() -> false)
+        .build());
+
+    private final Setting<Integer> minVine = sgGeneral.add(new IntSetting.Builder()
+        .name("min-vine").defaultValue(28).min(1).max(1000000)
+        .visible(() -> false)
+        .build());
+
     // distance = bán kính chunk quét quanh player
     private final Setting<Integer> distance = sgGeneral.add(new IntSetting.Builder()
         .name("distance").defaultValue(8).min(1).max(32)
@@ -65,7 +76,7 @@ public class SusChunkFinder extends Module {
         .description("Tổng số block nghi ngờ trong 1 chunk để báo (liên kết với distance)")
         .build());
 
-    // scan-speed ẩn nhưng vẫn dùng nội bộ
+    // scan-speed ẩn
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
         .name("scan-speed").defaultValue(24000).min(1000).max(100000)
         .visible(() -> false)
@@ -132,7 +143,7 @@ public class SusChunkFinder extends Module {
     private final Setting<Integer> teleportThreshold = sgDebug.add(new IntSetting.Builder()
         .name("teleport-threshold").defaultValue(24).min(8).max(200)
         .sliderMin(8).sliderMax(128)
-        .description("Dịch chuyển > ngưỡng này (block) trong 1 tick → coi là tpa/rtp/home")
+        .description("Dịch chuyển > ngưỡng này (block) trong 1 tick → tpa/rtp/home")
         .visible(playerDebug::get).build());
 
     private final Setting<Boolean> debugLogout = sgDebug.add(new BoolSetting.Builder()
@@ -150,7 +161,7 @@ public class SusChunkFinder extends Module {
     private final Setting<Integer> debugChunkExpire = sgDebug.add(new IntSetting.Builder()
         .name("debug-chunk-expire-ms").defaultValue(120000).min(5000).max(600000)
         .sliderMin(5000).sliderMax(300000)
-        .description("Chunk đánh dấu sẽ hết hạn sau (ms)")
+        .description("Chunk đánh dấu hết hạn sau (ms)")
         .visible(playerDebug::get).build());
 
     // ==================== RENDER ====================
@@ -173,7 +184,6 @@ public class SusChunkFinder extends Module {
         .sliderMin(0).sliderMax(255)
         .visible(showChunk::get).build());
 
-    // màu mặc định hồng tím
     private final Setting<SettingColor> color = sgRender.add(new ColorSetting.Builder()
         .name("sus-color")
         .defaultValue(new SettingColor(255, 64, 220))
@@ -183,7 +193,7 @@ public class SusChunkFinder extends Module {
     private final Setting<SettingColor> debugColor = sgRender.add(new ColorSetting.Builder()
         .name("debug-color")
         .defaultValue(new SettingColor(220, 100, 255))
-        .description("Màu chunk player debug (tpa/logout/rtp/home)")
+        .description("Màu chunk player debug")
         .build());
 
     private final Setting<Boolean> showDebugChunks = sgRender.add(new BoolSetting.Builder()
@@ -199,7 +209,7 @@ public class SusChunkFinder extends Module {
     private final Set<ChunkPos> queuedChunks = new HashSet<>();
     private final Map<ChunkPos, Long> alertTimes = new HashMap<>();
 
-    // Player debug state
+    // Player debug
     private final Map<UUID, String> knownPlayers = new HashMap<>();
     private final Map<UUID, ChunkPos> lastChunk = new HashMap<>();
     private final Map<UUID, Vec3> lastPos = new HashMap<>();
@@ -244,7 +254,7 @@ public class SusChunkFinder extends Module {
             amethyst.get(), buddingAmethyst.get(), beeNest.get(), kelp.get(),
             vine.get(), spawner.get(), suspiciousTerrain.get(),
             sensitivity.get(), deepScan.get(), deepMinY.get(), deepMaxY.get(),
-            minBlockY.get()
+            minBlockY.get(), minKelp.get(), minVine.get()
         );
     }
 
@@ -265,12 +275,10 @@ public class SusChunkFinder extends Module {
             lastSettingsHash = settingsHash;
         }
 
-        // Player debug luôn chạy dù có delay
         if (playerDebug.get()) {
             tickPlayerDebug();
         }
 
-        // Bypass rate limit
         long now = System.currentTimeMillis();
         long delay = bypassDelayMs.get();
         if (delay > 0) {
@@ -302,7 +310,6 @@ public class SusChunkFinder extends Module {
             UUID id = profileId(profile);
             String name = profileName(profile);
             if (id == null) continue;
-
             present.add(id);
             names.put(id, name);
         }
@@ -342,7 +349,7 @@ public class SusChunkFinder extends Module {
             }
         }
 
-        // TELEPORT (tpa/rtp/home/tp)
+        // TELEPORT
         if (debugTeleport.get()) {
             int thresh = teleportThreshold.get();
             for (Player p : mc.level.players()) {
@@ -372,7 +379,6 @@ public class SusChunkFinder extends Module {
                         }
                     }
                 }
-
                 lastPos.put(id, cur);
                 lastChunk.put(id, curChunk);
                 knownPlayers.putIfAbsent(id, p.getName().getString());
@@ -380,7 +386,6 @@ public class SusChunkFinder extends Module {
         }
     }
 
-    /** 1.21.5+ record accessor `id()` / cũ `getId()` — fallback an toàn bằng reflection */
     private UUID profileId(Object profile) {
         if (profile == null) return null;
         try {
@@ -556,7 +561,7 @@ public class SusChunkFinder extends Module {
             budget -= processed;
 
             if (task.finished()) {
-                Detection detection = task.finishTotal(sensitivity.get());
+                Detection detection = task.finish(sensitivity.get(), minKelp.get(), minVine.get());
                 if (!detection.found.isEmpty()) {
                     cache.put(task.chunk, detection);
                     sendFeedback(detection, task.chunk);
@@ -572,10 +577,12 @@ public class SusChunkFinder extends Module {
         }
     }
 
+    /** ĐÃ SỬA: tính theo đúng điều kiện mới */
     private void checkBlock(ScanTask task, BlockPos pos) {
         BlockState state = mc.level.getBlockState(pos);
         if (skipAirQuick.get() && state.isAir()) return;
 
+        // AMETHYST (bất kỳ loại nào)
         if (amethyst.get() && (
             state.is(Blocks.AMETHYST_CLUSTER)
             || state.is(Blocks.LARGE_AMETHYST_BUD)
@@ -583,34 +590,83 @@ public class SusChunkFinder extends Module {
             || state.is(Blocks.SMALL_AMETHYST_BUD))) {
             task.add("Amethyst", pos);
         }
+
         if (buddingAmethyst.get() && state.is(Blocks.BUDDING_AMETHYST)) {
             task.add("Budding Amethyst", pos);
         }
+
+        // BEE NEST / BEEHIVE — chỉ tính khi honey level == 5 (full)
         if (beeNest.get() && (state.is(Blocks.BEE_NEST) || state.is(Blocks.BEEHIVE))) {
             int honey = state.getValue(BeehiveBlock.HONEY_LEVEL);
-            if (honey >= 1 && honey <= 5) task.add("Bee Nest", pos);
+            if (honey >= 5) task.add("Bee Nest", pos);
         }
+
+        // KELP — đếm từng block kelp (chỉ cộng dồn khi đủ min, kiểm tra ở finish)
         if (kelp.get() && (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT))) {
-            task.add("Kelp", pos);
+            // Chỉ đếm 1 block đầu tiên của cột (top of column) để tránh đếm trùng
+            BlockState above = mc.level.getBlockState(pos.above());
+            if (!above.is(Blocks.KELP) && !above.is(Blocks.KELP_PLANT)) {
+                int columnLen = countKelpColumn(pos);
+                task.addKelpColumn(columnLen);
+            }
         }
-        if (vine.get() && state.is(Blocks.VINE) && isLongVine(pos)) {
-            task.add("Long Vine", pos);
+
+        // VINE — chỉ tính khi cột dài >= 28 (min-vine), đếm 1 lần mỗi cột
+        if (vine.get() && state.is(Blocks.VINE)) {
+            BlockState above = mc.level.getBlockState(pos.above());
+            if (!above.is(Blocks.VINE)) {
+                int columnLen = countVineColumn(pos);
+                int minV = minVine.get();
+                if (columnLen >= minV) {
+                    // chỉ tính 1 lần cho cả cột — đủ min vine
+                    task.add("Long Vine", pos);
+                }
+            }
         }
+
         if (spawner.get() && state.is(Blocks.SPAWNER)) {
             task.add("Spawner", pos);
         }
+
         if (suspiciousTerrain.get() && isSuspiciousTerrain(state)) {
             task.add("Suspicious Terrain", pos);
         }
     }
 
-    private boolean isLongVine(BlockPos pos) {
-        int length = 1;
-        for (int y = 1; y <= 10; y++) {
-            if (!mc.level.getBlockState(pos.below(y)).is(Blocks.VINE)) break;
-            length++;
+    /** Đếm số kelp trong 1 cột (từ block top downward) */
+    private int countKelpColumn(BlockPos topPos) {
+        int len = 0;
+        BlockPos cur = topPos;
+        int guard = 0;
+        while (guard < 512) {
+            BlockState s = mc.level.getBlockState(cur);
+            if (s.is(Blocks.KELP) || s.is(Blocks.KELP_PLANT)) {
+                len++;
+                cur = cur.below();
+                guard++;
+            } else {
+                break;
+            }
         }
-        return length >= 4;
+        return len;
+    }
+
+    /** Đếm số vine trong 1 cột (từ block top downward) */
+    private int countVineColumn(BlockPos topPos) {
+        int len = 0;
+        BlockPos cur = topPos;
+        int guard = 0;
+        while (guard < 512) {
+            BlockState s = mc.level.getBlockState(cur);
+            if (s.is(Blocks.VINE)) {
+                len++;
+                cur = cur.below();
+                guard++;
+            } else {
+                break;
+            }
+        }
+        return len;
     }
 
     private boolean isSuspiciousTerrain(BlockState state) {
@@ -667,7 +723,6 @@ public class SusChunkFinder extends Module {
         ChunkPos playerChunk = new ChunkPos(mc.player.blockPosition());
         Vec3 camera = cameraPos();
 
-        // ---- Chunk nghi ngờ ----
         SettingColor base = color.get();
         SettingColor fill = new SettingColor(base.r, base.g, base.b, opacity.get());
 
@@ -690,7 +745,6 @@ public class SusChunkFinder extends Module {
             }
         }
 
-        // ---- Chunk Player Debug ----
         if (playerDebug.get() && showDebugChunks.get()) {
             SettingColor dBase = debugColor.get();
             SettingColor dFill = new SettingColor(dBase.r, dBase.g, dBase.b, opacity.get());
@@ -713,7 +767,6 @@ public class SusChunkFinder extends Module {
         }
     }
 
-    /** 1.21.5+ getPos() / cũ getPosition() — fallback reflection */
     private Vec3 cameraPos() {
         var cam = mc.gameRenderer.getMainCamera();
         try {
@@ -770,6 +823,10 @@ public class SusChunkFinder extends Module {
         private final Map<String, Integer> counts = new LinkedHashMap<>();
         private final Map<String, BlockPos> positions = new LinkedHashMap<>();
 
+        // Kelp: tổng số kelp block đếm được trong chunk (cộng dồn theo cột)
+        private int kelpBlocks = 0;
+        private BlockPos kelpPos = null;
+
         private ScanTask(ChunkPos chunk, int minY, int maxY) {
             this.chunk = chunk; this.minY = minY; this.maxY = maxY;
         }
@@ -794,11 +851,35 @@ public class SusChunkFinder extends Module {
             positions.putIfAbsent(name, pos.immutable());
         }
 
-        /** sensitivity = TỔNG số block nghi ngờ (không phân biệt loại) */
-        private Detection finishTotal(int sensitivity) {
+        private void addKelpColumn(int len) {
+            kelpBlocks += len;
+            if (kelpPos == null) {
+                // ghi lại block top của cột đầu tiên
+                // không cần vị trí chính xác, chỉ cần 1 pos đại diện
+                // nhưng đang ở checkBlock nên không có pos -> dùng placeholder
+                // => sẽ được set lại sau trong checkBlock (xem code dưới)
+            }
+        }
+
+        private void setKelpPos(BlockPos pos) {
+            if (kelpPos == null) kelpPos = pos.immutable();
+        }
+
+        /** Check tổng: các loại cần count (amethyst, spawner...) + kelp cần >= minKelp + vine đã >= minVine */
+        private Detection finish(int sensitivity, int minKelp, int minVine) {
             Detection result = new Detection();
             int total = 0;
+
+            // Đếm tổng các loại thường
             for (int v : counts.values()) total += v;
+            // Cộng kelp nếu đủ min
+            if (kelpBlocks >= minKelp) {
+                total += 1; // tính 1 điểm cho "Kelp" (không nhân theo số block)
+                counts.put("Kelp", 1);
+                if (kelpPos == null) kelpPos = new BlockPos(chunk.getMinBlockX(), 0, chunk.getMinBlockZ());
+                positions.putIfAbsent("Kelp", kelpPos);
+            }
+
             if (total >= sensitivity) {
                 for (Map.Entry<String, Integer> e : counts.entrySet()) {
                     result.found.add(new Found(e.getKey(), positions.get(e.getKey())));
