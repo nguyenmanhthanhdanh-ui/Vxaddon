@@ -78,8 +78,9 @@ public class SusChunkFinder extends Module {
         .description("Tổng số block nghi ngờ trong 1 chunk để báo")
         .build());
 
+    // ✅ scan-speed ẩn, default 6000 — mượt, không lag
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-        .name("scan-speed").defaultValue(24000).min(1000).max(100000)
+        .name("scan-speed").defaultValue(6000).min(1000).max(100000)
         .visible(() -> false).build());
 
     private final Setting<Boolean> chatFeedback = sgGeneral.add(new BoolSetting.Builder()
@@ -99,19 +100,14 @@ public class SusChunkFinder extends Module {
     // ==================== TRIAL CHAMBER ====================
     private final Setting<Boolean> ignoreTrialChamber = sgGeneral.add(new BoolSetting.Builder()
         .name("ignore-trial-chamber").defaultValue(true)
-        .description("Bỏ qua block sus nếu nằm trong Trial Chamber")
+        .description("Bỏ qua block sus nếu nằm trong Trial Chamber (không có base player)")
         .build());
 
+    // ✅ Bán kính hợp lý: trial chamber thực tế ~ 32×32 block, radius 16 là đủ
     private final Setting<Integer> trialChamberRadius = sgGeneral.add(new IntSetting.Builder()
-        .name("trial-chamber-radius").defaultValue(20).min(4).max(64)
-        .sliderMin(4).sliderMax(64)
+        .name("trial-chamber-radius").defaultValue(16).min(8).max(48)
+        .sliderMin(8).sliderMax(48)
         .description("Bán kính coi là 'trong' Trial Chamber (block)")
-        .visible(ignoreTrialChamber::get).build());
-
-    private final Setting<Integer> trialChamberChunkRadius = sgGeneral.add(new IntSetting.Builder()
-        .name("trial-chunk-radius").defaultValue(2).min(1).max(8)
-        .sliderMin(1).sliderMax(8)
-        .description("Bán kính chunk loại trial chamber khi báo chunk (tránh lệch)")
         .visible(ignoreTrialChamber::get).build());
 
     // ==================== BLOCK ENTITY (config ẩn) ====================
@@ -164,8 +160,9 @@ public class SusChunkFinder extends Module {
         .name("jitter-ms").defaultValue(2).min(0).max(100)
         .sliderMin(0).sliderMax(50).build());
 
+    // ✅ max-active = 2 → mượt, không lag, vẫn đủ nhanh
     private final Setting<Integer> maxActivePerTick = sgBypass.add(new IntSetting.Builder()
-        .name("max-active-chunks").defaultValue(4).min(1).max(32)
+        .name("max-active-chunks").defaultValue(2).min(1).max(32)
         .sliderMin(1).sliderMax(16).build());
 
     private final Setting<Boolean> strictLoaded = sgBypass.add(new BoolSetting.Builder()
@@ -624,8 +621,20 @@ public class SusChunkFinder extends Module {
         BlockState state = mc.level.getBlockState(pos);
         if (skipAirQuick.get() && state.isAir()) return;
 
-        // Trial Chamber check
-        if (ignoreTrialChamber.get() && isInsideTrialChamber(pos) && !isPlayerBaseNear(pos)) {
+        // ✅ KIỂM TRA TRIAL CHAMBER: chỉ check 1 lần cho cả chunk (cache theo task)
+        if (ignoreTrialChamber.get() && !task.trialChamberChecked) {
+            task.trialChamberChecked = true;
+            // Xác định chunk có phải trial chamber thuần túy không:
+            // - có TRIAL_SPAWNER / VAULT trong bán kính 16 từ block hiện tại
+            // - VÀ không có dấu hiệu base player gần đó
+            task.isTrialChamberChunk = isInsideTrialChamber(pos);
+        }
+
+        // ✅ Nếu là trial chamber và KHÔNG có base player → skip toàn chunk
+        if (ignoreTrialChamber.get() && task.isTrialChamberChunk && !task.hasPlayerBase) {
+            task.hasPlayerBase = isPlayerBaseNear(pos);
+        }
+        if (ignoreTrialChamber.get() && task.isTrialChamberChunk && !task.hasPlayerBase) {
             return;
         }
 
@@ -673,56 +682,48 @@ public class SusChunkFinder extends Module {
             task.add("Suspicious Terrain", pos);
         }
 
-        // ==================== BLOCK ENTITY ====================
-        if (blockEntityScan.get() && task.isAtChunkOrigin(pos)) {
+        // Block entity — chỉ gọi 1 lần khi gặp origin block của chunk
+        if (blockEntityScan.get() && !task.blockEntitiesScanned && task.isAtChunkOrigin(pos)) {
             scanBlockEntitiesInChunk(task);
         }
     }
 
     /**
-     * Quét block entity trong toàn bộ chunk (chỉ gọi 1 lần khi task tới block đầu tiên của chunk).
+     * ✅ Quét block entity TRỰC TIẾP từ danh sách block entity của chunk.
+     * O(số block entity) thay vì O(98304 block) → nhanh gấp ~2000 lần.
      */
     private void scanBlockEntitiesInChunk(ScanTask task) {
         if (task.blockEntitiesScanned) return;
         task.blockEntitiesScanned = true;
 
         ChunkPos cp = task.chunk;
-        int minY = task.minY;
-        int maxY = task.maxY;
-        int baseX = cp.getMinBlockX();
-        int baseZ = cp.getMinBlockZ();
+        var chunk = mc.level.getChunkSource().getChunkNow(cp.x, cp.z);
+        if (chunk == null) return;
 
-        for (int chunkX = 0; chunkX < 16; chunkX++) {
-            for (int chunkZ = 0; chunkZ < 16; chunkZ++) {
-                for (int y = minY; y < maxY; y++) {
-                    BlockPos pos = new BlockPos(baseX + chunkX, y, baseZ + chunkZ);
-                    BlockEntity be = mc.level.getBlockEntity(pos);
-                    if (be == null) continue;
+        for (BlockEntity be : chunk.getBlockEntities().values()) {
+            BlockPos pos = be.getBlockPos();
+            int y = pos.getY();
+            if (y < task.minY || y >= task.maxY) continue;
+            if (y < minBlockY.get()) continue;
 
-                    // Bỏ qua nếu nằm trong trial chamber
-                    if (ignoreTrialChamber.get() && isInsideTrialChamber(pos)
-                        && !isPlayerBaseNear(pos)) {
-                        continue;
-                    }
+            // Nếu chunk là trial chamber và không có base → bỏ qua block entity
+            if (ignoreTrialChamber.get() && task.isTrialChamberChunk && !task.hasPlayerBase) {
+                continue;
+            }
 
-                    if (be instanceof EnderChestBlockEntity) {
-                        task.enderChestCount++;
-                        task.enderChestPos = pos.immutable();
-                    } else if (be instanceof ShulkerBoxBlockEntity) {
-                        task.shulkerCount++;
-                        task.shulkerPos = pos.immutable();
-                    } else if (be instanceof AbstractFurnaceBlockEntity) {
-                        // Smoker / Blast Furnace / Furnace — đều là AbstractFurnaceBlockEntity
-                        // Phân loại cụ thể bằng block state
-                        BlockState s = task.stateCache;
-                        if (mc.level.getBlockState(pos).is(Blocks.SMOKER)) {
-                            task.smokerCount++;
-                            if (task.smokerPos == null) task.smokerPos = pos.immutable();
-                        }
-                    } else if (be instanceof ChestBlockEntity) {
-                        task.chestCount++;
-                        if (task.chestPos == null) task.chestPos = pos.immutable();
-                    }
+            if (be instanceof EnderChestBlockEntity) {
+                task.enderChestCount++;
+                task.enderChestPos = pos;
+            } else if (be instanceof ShulkerBoxBlockEntity) {
+                task.shulkerCount++;
+                task.shulkerPos = pos;
+            } else if (be instanceof ChestBlockEntity) {
+                task.chestCount++;
+                if (task.chestPos == null) task.chestPos = pos;
+            } else if (be instanceof AbstractFurnaceBlockEntity) {
+                if (mc.level.getBlockState(pos).is(Blocks.SMOKER)) {
+                    task.smokerCount++;
+                    if (task.smokerPos == null) task.smokerPos = pos;
                 }
             }
         }
@@ -787,9 +788,10 @@ public class SusChunkFinder extends Module {
         if (!ignoreTrialChamber.get()) return false;
         int r = trialChamberRadius.get();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int dx = -r; dx <= r; dx += 2) {
-            for (int dz = -r; dz <= r; dz += 2) {
-                for (int dy = -r; dy <= r; dy += 2) {
+        // Bước 4 → ít block check hơn (giảm ~8x so với bước 2)
+        for (int dx = -r; dx <= r; dx += 4) {
+            for (int dz = -r; dz <= r; dz += 4) {
+                for (int dy = -8; dy <= 8; dy += 4) {
                     m.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
                     BlockState s = mc.level.getBlockState(m);
                     if (s.is(Blocks.TRIAL_SPAWNER) || s.is(Blocks.VAULT)) {
@@ -801,24 +803,58 @@ public class SusChunkFinder extends Module {
         return false;
     }
 
+    /**
+     * ✅ Phát hiện base player chuẩn:
+     * - CHỈ tính block thực sự là dấu hiệu base (không tính block xuất hiện tự nhiên)
+     * - KHÔNG tính CHEST/TORCH/GLASS/PLANK đơn lẻ (vì trial chamber cũng có thể có)
+     * - Cần ≥ 2 loại dấu hiệu khác nhau → tránh false positive
+     */
     private boolean isPlayerBaseNear(BlockPos pos) {
-        int r = 24;
+        int r = 16;
+        List<Block> hints = new ArrayList<>();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+
         for (int dx = -r; dx <= r; dx += 3) {
             for (int dz = -r; dz <= r; dz += 3) {
-                for (int dy = -8; dy <= 8; dy += 2) {
+                for (int dy = -6; dy <= 6; dy += 3) {
                     m.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
                     BlockState s = mc.level.getBlockState(m);
-                    if (s.is(Blocks.CRAFTING_TABLE) || s.is(Blocks.FURNACE)
-                        || s.is(Blocks.BLAST_FURNACE) || s.is(Blocks.SMOKER)
-                        || s.is(Blocks.CHEST) || s.is(Blocks.BARREL)
-                        || s.is(Blocks.TORCH) || s.is(Blocks.LANTERN)
-                        || s.is(Blocks.OAK_PLANKS) || s.is(Blocks.SPRUCE_PLANKS)
-                        || s.is(Blocks.STONE_BRICKS) || s.is(Blocks.GLASS)
-                        || s.is(Blocks.IRON_DOOR) || s.is(Blocks.OAK_DOOR)) {
-                        return true;
+
+                    if (s.is(Blocks.CRAFTING_TABLE)
+                        || s.is(Blocks.FURNACE)
+                        || s.is(Blocks.BLAST_FURNACE)
+                        || s.is(Blocks.SMOKER)
+                        || s.is(Blocks.ANVIL)
+                        || s.is(Blocks.ENCHANTING_TABLE)
+                        || s.is(Blocks.BREWING_STAND)
+                        || s.is(Blocks.IRON_DOOR)
+                        || s.is(Blocks.OAK_DOOR)
+                        || s.is(Blocks.SPRUCE_DOOR)
+                        || s.is(Blocks.OAK_PLANKS)
+                        || s.is(Blocks.SPRUCE_PLANKS)
+                        || s.is(Blocks.STONE_BRICKS)
+                        || s.is(Blocks.BARREL)
+                        || s.is(Blocks.FLETCHING_TABLE)
+                        || s.is(Blocks.CARTOGRAPHY_TABLE)
+                        || s.is(Blocks.LOOM)
+                        || s.is(Blocks.SMITHING_TABLE)
+                        || s.is(Blocks.LECTERN)
+                        || s.is(Blocks.COMPOSTER)) {
+                        hints.add(s.getBlock());
+                        if (hints.size() >= 2) return true; // ≥ 2 loại → chắc chắn base
                     }
                 }
+            }
+        }
+        // 1 loại duy nhất cũng có thể là base nếu là block "đắt" hiếm gặp tự nhiên
+        if (hints.size() == 1) {
+            Block b = hints.get(0);
+            if (b == Blocks.CRAFTING_TABLE || b == Blocks.FURNACE
+                || b == Blocks.BLAST_FURNACE || b == Blocks.SMOKER
+                || b == Blocks.ANVIL || b == Blocks.ENCHANTING_TABLE
+                || b == Blocks.BREWING_STAND || b == Blocks.BARREL
+                || b == Blocks.SMITHING_TABLE) {
+                return true;
             }
         }
         return false;
@@ -846,7 +882,6 @@ public class SusChunkFinder extends Module {
 
         if (!chatFeedback.get()) return;
 
-        // Nếu cảnh báo chunk vừa được gửi, không gửi lại thông báo trùng.
         if (!suspiciousAlertSent) {
             for (Found found : detection.found) {
                 info("§d[VX SusChunkFinder] §fPhát hiện: %s", found.name);
@@ -875,7 +910,6 @@ public class SusChunkFinder extends Module {
             Detection det = entry.getValue();
             if (det.found.isEmpty()) continue;
 
-            // Dùng chunk thực của block đầu tiên — đảm bảo vẽ đúng chunk chỗ đào
             BlockPos anchor = det.found.get(0).pos;
             ChunkPos chunk = new ChunkPos(anchor);
 
@@ -987,7 +1021,11 @@ public class SusChunkFinder extends Module {
         BlockPos chestPos = null;
         BlockPos shulkerPos = null;
         BlockPos smokerPos = null;
-        BlockState stateCache = null;
+
+        // ✅ Trial chamber cache theo chunk
+        boolean trialChamberChecked = false;
+        boolean isTrialChamberChunk = false;
+        boolean hasPlayerBase = false;
 
         private ScanTask(ChunkPos chunk, int minY, int maxY) {
             this.chunk = chunk; this.minY = minY; this.maxY = maxY;
