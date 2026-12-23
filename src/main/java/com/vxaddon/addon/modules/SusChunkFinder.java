@@ -80,7 +80,7 @@ public class SusChunkFinder extends Module {
         .build());
 
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-        .name("scan-speed").defaultValue(6000).min(1000).max(100000)
+        .name("scan-speed").defaultValue(24000).min(1000).max(100000)
         .visible(() -> false).build());
 
     private final Setting<Boolean> chatFeedback = sgGeneral.add(new BoolSetting.Builder()
@@ -116,15 +116,15 @@ public class SusChunkFinder extends Module {
         .build());
 
     private final Setting<Integer> minEnderChest = sgEntity.add(new IntSetting.Builder()
-        .name("min-ender-chest").defaultValue(5).min(1).max(256)
+        .name("min-ender-chest").defaultValue(1).min(1).max(256)
         .visible(() -> false).build());
 
     private final Setting<Integer> minChest = sgEntity.add(new IntSetting.Builder()
-        .name("min-chest").defaultValue(17).min(1).max(256)
+        .name("min-chest").defaultValue(4).min(1).max(256)
         .visible(() -> false).build());
 
     private final Setting<Integer> minShulker = sgEntity.add(new IntSetting.Builder()
-        .name("min-shulker").defaultValue(5).min(1).max(256)
+        .name("min-shulker").defaultValue(1).min(1).max(256)
         .visible(() -> false).build());
 
     private final Setting<Integer> minSmoker = sgEntity.add(new IntSetting.Builder()
