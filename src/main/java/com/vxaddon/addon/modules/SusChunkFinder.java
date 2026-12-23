@@ -845,7 +845,7 @@ public class SusChunkFinder extends Module {
             }
 
             // ✅ Storage: chỉ báo nếu >= ngưỡng (tránh chunk ảo)
-            if (storageCount >= minChest && firstChestPos != null) {
+            if (chestCount >= minChest && firstChestPos != null) {
                 detection.found.add(new Found("Storage", firstChestPos));
             }
             if (enderChestCount >= minEnderChest && firstEnderPos != null) {
