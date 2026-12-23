@@ -8,7 +8,7 @@ import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
-
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
@@ -121,7 +121,7 @@ public class SusChunkFinder extends Module {
         .visible(() -> false).build());
 
     private final Setting<Integer> minChest = sgEntity.add(new IntSetting.Builder()
-        .name("min-chest").defaultValue(17).min(1).max(256)
+        .name("min-chest").defaultValue(17).min(5).max(256)
         .visible(() -> false).build());
 
     private final Setting<Integer> minShulker = sgEntity.add(new IntSetting.Builder()
@@ -129,7 +129,7 @@ public class SusChunkFinder extends Module {
         .visible(() -> false).build());
 
     private final Setting<Integer> minSmoker = sgEntity.add(new IntSetting.Builder()
-        .name("min-smoker").defaultValue(27).min(1).max(256)
+        .name("min-smoker").defaultValue(27).min(20).max(256)
         .visible(() -> false).build());
 
     // ==================== DEEP SCAN ====================
