@@ -1,3 +1,13 @@
+import proguard.gradle.ProGuardTask
+
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath("com.guardsquare:proguard-gradle:7.7.0")
+    }
+}
 
 plugins {
     alias(libs.plugins.fabric.loom)
@@ -14,6 +24,8 @@ version = libs.versions.mod.version.get()
 group = mavenGroup
 
 repositories {
+    mavenCentral()
+
     maven {
         name = "meteor-maven"
         url = uri("https://maven.meteordev.org/releases")
@@ -26,16 +38,9 @@ repositories {
 }
 
 dependencies {
-    // Minecraft
     minecraft(libs.minecraft)
-
-    // Mojang Mappings
     mappings(loom.officialMojangMappings())
-
-    // Fabric Loader
     modImplementation(libs.fabric.loader)
-
-    // Meteor Client
     modImplementation(libs.meteor.client)
 }
 
@@ -62,6 +67,10 @@ fun toMinecraftCompat(version: String): String {
 
     return version
 }
+
+val obfuscatedJar = layout.buildDirectory.file(
+    "libs/${archivesBaseName}-${project.version}-obfuscated.jar"
+)
 
 tasks {
     processResources {
@@ -97,5 +106,24 @@ tasks {
                 "-Xlint:unchecked"
             )
         )
+    }
+
+    register<ProGuardTask>("obfuscateJar") {
+        dependsOn("remapJar")
+
+        injars(named("remapJar").get().outputs.files)
+        outjars(obfuscatedJar.get().asFile)
+
+        // ProGuard must see Minecraft, Fabric, Meteor and Java APIs as libraries.
+        libraryjars(configurations.compileClasspath.get())
+        libraryjars(fileTree("${System.getProperty("java.home")}/jmods") {
+            include("*.jmod")
+        })
+
+        configuration(file("proguard-rules.pro"))
+    }
+
+    named("build") {
+        dependsOn("obfuscateJar")
     }
 }
