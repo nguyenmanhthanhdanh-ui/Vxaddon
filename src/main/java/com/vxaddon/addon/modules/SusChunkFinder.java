@@ -40,11 +40,8 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> amethyst = sgGeneral.add(new BoolSetting.Builder()
         .name("amethyst").defaultValue(true).build());
 
-    private final Setting<Boolean> buddingAmethyst = sgGeneral.add(new BoolSetting.Builder()
-        .name("budding-amethyst").defaultValue(true).build());
-
     private final Setting<Boolean> beeNest = sgGeneral.add(new BoolSetting.Builder()
-        .name("bee-nest").defaultValue(false).build());
+        .name("bee-nest").defaultValue(true).build());
 
     private final Setting<Boolean> kelp = sgGeneral.add(new BoolSetting.Builder()
         .name("kelp").defaultValue(false).build());
@@ -52,13 +49,16 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> vine = sgGeneral.add(new BoolSetting.Builder()
         .name("vine").defaultValue(true).build());
 
+    private final Setting<Boolean> bamboo = sgGeneral.add(new BoolSetting.Builder()
+        .name("bamboo").defaultValue(true).build());
+
     private final Setting<Boolean> spawner = sgGeneral.add(new BoolSetting.Builder()
         .name("spawner").defaultValue(true).build());
 
     private final Setting<Boolean> suspiciousTerrain = sgGeneral.add(new BoolSetting.Builder()
-        .name("suspicious-terrain").defaultValue(false).build());
+        .name("suspicious-terrain").defaultValue(true).build());
 
-    // ---- MIN VALUES (ẩn khỏi GUI) ----
+    // ---- MIN VALUES ----
     private final Setting<Integer> minKelp = sgGeneral.add(new IntSetting.Builder()
         .name("min-kelp").defaultValue(12).min(1).max(1000000)
         .visible(() -> false).build());
@@ -66,6 +66,12 @@ public class SusChunkFinder extends Module {
     private final Setting<Integer> minVine = sgGeneral.add(new IntSetting.Builder()
         .name("min-vine").defaultValue(28).min(1).max(1000000)
         .visible(() -> false).build());
+
+    private final Setting<Integer> minBamboo = sgGeneral.add(new IntSetting.Builder()
+        .name("min-bamboo").defaultValue(11).min(1).max(3000)
+        .sliderMin(11).sliderMax(3000)
+        .description("Số bamboo tối thiểu để báo chunk nghi ngờ")
+        .build());
 
     private final Setting<Integer> distance = sgGeneral.add(new IntSetting.Builder()
         .name("distance").defaultValue(8).min(1).max(32)
@@ -76,11 +82,11 @@ public class SusChunkFinder extends Module {
     private final Setting<Integer> sensitivity = sgGeneral.add(new IntSetting.Builder()
         .name("sensitivity").defaultValue(3).min(1).max(30)
         .sliderMin(1).sliderMax(30)
-        .description("Tổng số block nghi ngờ trong 1 chunk để báo")
+        .description("Tổng điểm nghi ngờ trong 1 chunk để báo (cao → ít chunk ảo hơn)")
         .build());
 
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-        .name("scan-speed").defaultValue(24000).min(1000).max(100000)
+        .name("scan-speed").defaultValue(6000).min(1000).max(100000)
         .visible(() -> false).build());
 
     private final Setting<Boolean> chatFeedback = sgGeneral.add(new BoolSetting.Builder()
@@ -88,14 +94,6 @@ public class SusChunkFinder extends Module {
 
     private final Setting<Boolean> feedbackSound = sgGeneral.add(new BoolSetting.Builder()
         .name("feedback-sound").defaultValue(true).visible(chatFeedback::get).build());
-
-    private final Setting<Boolean> alertSuspiciousChunk = sgGeneral.add(new BoolSetting.Builder()
-        .name("alert-suspicious-chunk").defaultValue(true).build());
-
-    private final Setting<Integer> alertCooldown = sgGeneral.add(new IntSetting.Builder()
-        .name("alert-cooldown").defaultValue(4000).min(500).max(30000)
-        .sliderMin(500).sliderMax(10000)
-        .visible(alertSuspiciousChunk::get).build());
 
     // ==================== TRIAL CHAMBER ====================
     private final Setting<Boolean> ignoreTrialChamber = sgGeneral.add(new BoolSetting.Builder()
@@ -109,22 +107,23 @@ public class SusChunkFinder extends Module {
         .description("Bán kính coi là 'trong' Trial Chamber (block)")
         .visible(ignoreTrialChamber::get).build());
 
-    // ==================== BLOCK ENTITY (config ẩn) ====================
+    // ==================== BLOCK ENTITY ====================
     private final Setting<Boolean> blockEntityScan = sgEntity.add(new BoolSetting.Builder()
         .name("block-entity-scan").defaultValue(true)
         .description("Quét block entity trong chunk (chest, shulker, ...)")
         .build());
 
     private final Setting<Integer> minEnderChest = sgEntity.add(new IntSetting.Builder()
-        .name("min-ender-chest").defaultValue(1).min(1).max(256)
+        .name("min-ender-chest").defaultValue(5).min(1).max(256)
         .visible(() -> false).build());
 
+    // ✅ Ngưỡng chest cao hơn để tránh chest đơn lẻ báo vô tội vạ
     private final Setting<Integer> minChest = sgEntity.add(new IntSetting.Builder()
-        .name("min-chest").defaultValue(4).min(1).max(256)
+        .name("min-chest").defaultValue(19).min(1).max(256)
         .visible(() -> false).build());
 
     private final Setting<Integer> minShulker = sgEntity.add(new IntSetting.Builder()
-        .name("min-shulker").defaultValue(1).min(1).max(256)
+        .name("min-shulker").defaultValue(5).min(1).max(256)
         .visible(() -> false).build());
 
     private final Setting<Integer> minSmoker = sgEntity.add(new IntSetting.Builder()
@@ -242,7 +241,6 @@ public class SusChunkFinder extends Module {
     private final Set<ChunkPos> scannedChunks = new HashSet<>();
     private final List<ScanTask> scanQueue = new ArrayList<>();
     private final Set<ChunkPos> queuedChunks = new HashSet<>();
-    private final Map<ChunkPos, Long> alertTimes = new HashMap<>();
     private final Set<ChunkPos> alertedChunks = new HashSet<>();
 
     // Player debug
@@ -277,7 +275,6 @@ public class SusChunkFinder extends Module {
         scannedChunks.clear();
         scanQueue.clear();
         queuedChunks.clear();
-        alertTimes.clear();
         alertedChunks.clear();
         activeTasks = 0;
         knownPlayers.clear();
@@ -288,10 +285,10 @@ public class SusChunkFinder extends Module {
 
     private int getScanSettingsHash() {
         return Objects.hash(
-            amethyst.get(), buddingAmethyst.get(), beeNest.get(), kelp.get(),
-            vine.get(), spawner.get(), suspiciousTerrain.get(),
+            amethyst.get(), beeNest.get(), kelp.get(),
+            vine.get(), bamboo.get(), spawner.get(), suspiciousTerrain.get(),
             sensitivity.get(), deepScan.get(), deepMinY.get(), deepMaxY.get(),
-            minBlockY.get(), minKelp.get(), minVine.get(),
+            minBlockY.get(), minKelp.get(), minVine.get(), minBamboo.get(),
             blockEntityScan.get(), minEnderChest.get(), minChest.get(),
             minShulker.get(), minSmoker.get(),
             ignoreTrialChamber.get(), trialChamberRadius.get()
@@ -599,7 +596,7 @@ public class SusChunkFinder extends Module {
 
             if (task.finished()) {
                 Detection detection = task.finish(
-                    sensitivity.get(), minKelp.get(), minVine.get(),
+                    sensitivity.get(), minKelp.get(), minVine.get(), minBamboo.get(),
                     minEnderChest.get(), minChest.get(), minShulker.get(), minSmoker.get()
                 );
                 if (!detection.found.isEmpty()) {
@@ -621,7 +618,7 @@ public class SusChunkFinder extends Module {
         BlockState state = mc.level.getBlockState(pos);
         if (skipAirQuick.get() && state.isAir()) return;
 
-        // ✅ KIỂM TRA TRIAL CHAMBER
+        // ✅ TRIAL CHAMBER
         if (ignoreTrialChamber.get() && !task.trialChamberChecked) {
             task.trialChamberChecked = true;
             task.isTrialChamberChunk = isInsideTrialChamber(pos);
@@ -634,6 +631,7 @@ public class SusChunkFinder extends Module {
             return;
         }
 
+        // ✅ AMETHYST
         if (amethyst.get() && (
             state.is(Blocks.AMETHYST_CLUSTER)
             || state.is(Blocks.LARGE_AMETHYST_BUD)
@@ -642,15 +640,15 @@ public class SusChunkFinder extends Module {
             task.add("Amethyst", pos);
         }
 
-        if (buddingAmethyst.get() && state.is(Blocks.BUDDING_AMETHYST)) {
-            task.add("Budding Amethyst", pos);
-        }
-
+        // ✅ BEE NEST / BEEHIVE - honey >= 5 (full)
         if (beeNest.get() && (state.is(Blocks.BEE_NEST) || state.is(Blocks.BEEHIVE))) {
-            int honey = state.getValue(BeehiveBlock.HONEY_LEVEL);
-            if (honey >= 5) task.add("Bee Nest", pos);
+            try {
+                int honey = state.getValue(BeehiveBlock.HONEY_LEVEL);
+                if (honey >= 5) task.add("Bee Nest", pos);
+            } catch (Throwable ignored) {}
         }
 
+        // ✅ KELP
         if (kelp.get() && (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT))) {
             BlockState above = mc.level.getBlockState(pos.above());
             if (!above.is(Blocks.KELP) && !above.is(Blocks.KELP_PLANT)) {
@@ -660,12 +658,25 @@ public class SusChunkFinder extends Module {
             }
         }
 
+        // ✅ VINE - đếm cột dài từ trên xuống, min 28
         if (vine.get() && state.is(Blocks.VINE)) {
             BlockState above = mc.level.getBlockState(pos.above());
             if (!above.is(Blocks.VINE)) {
                 int columnLen = countVineColumn(pos);
                 if (columnLen >= minVine.get()) {
                     task.add("Long Vine", pos);
+                }
+            }
+        }
+
+        // ✅ BAMBOO - mọc tự nhiên/trồng, đếm cột bamboo >= minBamboo
+        if (bamboo.get() && (state.is(Blocks.BAMBOO) || state.is(Blocks.BAMBOO_SAPLING))) {
+            BlockState above = mc.level.getBlockState(pos.above());
+            if (!above.is(Blocks.BAMBOO) && !above.is(Blocks.BAMBOO_SAPLING)) {
+                int columnLen = countBambooColumn(pos);
+                if (columnLen >= minBamboo.get()) {
+                    task.addBambooColumn(columnLen);
+                    task.setBambooPos(pos);
                 }
             }
         }
@@ -741,6 +752,21 @@ public class SusChunkFinder extends Module {
         while (guard < 512) {
             BlockState s = mc.level.getBlockState(cur);
             if (s.is(Blocks.VINE)) {
+                len++;
+                cur = cur.below();
+                guard++;
+            } else break;
+        }
+        return len;
+    }
+
+    private int countBambooColumn(BlockPos topPos) {
+        int len = 0;
+        BlockPos cur = topPos;
+        int guard = 0;
+        while (guard < 3000) {
+            BlockState s = mc.level.getBlockState(cur);
+            if (s.is(Blocks.BAMBOO) || s.is(Blocks.BAMBOO_SAPLING)) {
                 len++;
                 cur = cur.below();
                 guard++;
@@ -854,9 +880,11 @@ public class SusChunkFinder extends Module {
 
         if (!chatFeedback.get()) return;
 
-        // ✅ Format mới: [Vx SusChunkFinder] SusChunkFinder X:.. Y:.. Z:..
-        info("§d[Vx SusChunkFinder] §fSusChunkFinder §fX: %d Y: %d Z: %d",
-            anchor.pos.getX(), anchor.pos.getY(), anchor.pos.getZ());
+        // ✅ Format: [Meteor]SusChunkFinder:<Feature> X Y Z
+        for (Found f : detection.found) {
+            info("§d[Meteor]§fSusChunkFinder:§f%s §fX: %d Y: %d Z: %d",
+                f.name, f.pos.getX(), f.pos.getY(), f.pos.getZ());
+        }
 
         if (feedbackSound.get() && mc.player != null) {
             mc.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 0.8f, 1.4f);
@@ -938,17 +966,6 @@ public class SusChunkFinder extends Module {
     // ==================== DATA ====================
     private static class Detection {
         private final List<Found> found = new ArrayList<>();
-        String summary() {
-            Map<String, Integer> cnt = new LinkedHashMap<>();
-            for (Found f : found) cnt.merge(f.name, 1, Integer::sum);
-            StringBuilder sb = new StringBuilder();
-            for (Map.Entry<String, Integer> e : cnt.entrySet()) {
-                if (sb.length() > 0) sb.append(", ");
-                sb.append(e.getKey());
-                if (e.getValue() > 1) sb.append(" x").append(e.getValue());
-            }
-            return sb.toString();
-        }
     }
 
     private static class Found {
@@ -975,9 +992,13 @@ public class SusChunkFinder extends Module {
         private int index = 0;
         private final Map<String, Integer> counts = new LinkedHashMap<>();
         private final Map<String, BlockPos> positions = new LinkedHashMap<>();
+        private final Map<String, Double> weights = new LinkedHashMap<>();
 
         private int kelpBlocks = 0;
         private BlockPos kelpPos = null;
+
+        private int bambooBlocks = 0;
+        private BlockPos bambooPos = null;
 
         boolean blockEntitiesScanned = false;
         int enderChestCount = 0;
@@ -992,6 +1013,9 @@ public class SusChunkFinder extends Module {
         boolean trialChamberChecked = false;
         boolean isTrialChamberChunk = false;
         boolean hasPlayerBase = false;
+
+        // ✅ Track distinct feature types for anti-false-positive chest
+        private final Set<String> distinctFeatures = new LinkedHashSet<>();
 
         private ScanTask(ChunkPos chunk, int minY, int maxY) {
             this.chunk = chunk; this.minY = minY; this.maxY = maxY;
@@ -1021,6 +1045,7 @@ public class SusChunkFinder extends Module {
         private void add(String name, BlockPos pos) {
             counts.merge(name, 1, Integer::sum);
             positions.putIfAbsent(name, pos.immutable());
+            distinctFeatures.add(name);
         }
 
         private void addKelpColumn(int len) {
@@ -1031,14 +1056,34 @@ public class SusChunkFinder extends Module {
             if (kelpPos == null) kelpPos = pos.immutable();
         }
 
-        private Detection finish(int sensitivity, int minKelp, int minVine,
+        private void addBambooColumn(int len) {
+            bambooBlocks += len;
+        }
+
+        private void setBambooPos(BlockPos pos) {
+            if (bambooPos == null) bambooPos = pos.immutable();
+        }
+
+        /**
+         * ✅ Logic tính điểm mới:
+         * - Base score: số block sus (mỗi loại)
+         * - Bonus cho feature "hiếm" (đào, công trình, bee nest)
+         * - Chest cần >= minChest VÀ phải có ít nhất 1 feature khác HOẶC chest nhiều
+         *   → tránh 1 chest đơn lẻ báo chunk ảo
+         */
+        private Detection finish(int sensitivity, int minKelp, int minVine, int minBamboo,
                                   int minEnderChest, int minChest,
                                   int minShulker, int minSmoker) {
             Detection result = new Detection();
-            int total = 0;
+            double total = 0;
 
-            for (int v : counts.values()) total += v;
+            // ✅ Điểm từ block tự nhiên (amethyst, bee nest, vine, spawner, suspicious terrain)
+            //    1 block = 1 điểm
+            for (Map.Entry<String, Integer> e : counts.entrySet()) {
+                total += e.getValue();
+            }
 
+            // ✅ KELP
             if (kelpBlocks >= minKelp) {
                 total += 1;
                 counts.put("Kelp", 1);
@@ -1046,7 +1091,22 @@ public class SusChunkFinder extends Module {
                     kelpPos = new BlockPos(chunk.getMinBlockX(), 0, chunk.getMinBlockZ());
                 }
                 positions.putIfAbsent("Kelp", kelpPos);
+                distinctFeatures.add("Kelp");
             }
+
+            // ✅ BAMBOO - đếm cột bamboo >= minBamboo
+            if (bambooBlocks >= minBamboo) {
+                total += 1.5;
+                counts.put("Bamboo", 1);
+                if (bambooPos == null) {
+                    bambooPos = new BlockPos(chunk.getMinBlockX(), 0, chunk.getMinBlockZ());
+                }
+                positions.putIfAbsent("Bamboo", bambooPos);
+                distinctFeatures.add("Bamboo");
+            }
+
+            // ✅ BLOCK ENTITY - trọng số cao, nhưng chest phải đủ ngưỡng VÀ có feature khác
+            boolean hasOtherFeature = distinctFeatures.size() >= 2;
 
             if (enderChestCount >= minEnderChest) {
                 total += 2;
@@ -1054,13 +1114,7 @@ public class SusChunkFinder extends Module {
                 positions.putIfAbsent("EnderChest",
                     enderChestPos != null ? enderChestPos
                         : new BlockPos(chunk.getMinBlockX(), 0, chunk.getMinBlockZ()));
-            }
-            if (chestCount >= minChest) {
-                total += 2;
-                counts.put("Chest", 1);
-                positions.putIfAbsent("Chest",
-                    chestPos != null ? chestPos
-                        : new BlockPos(chunk.getMinBlockX(), 0, chunk.getMinBlockZ()));
+                distinctFeatures.add("EnderChest");
             }
             if (shulkerCount >= minShulker) {
                 total += 2;
@@ -1068,6 +1122,7 @@ public class SusChunkFinder extends Module {
                 positions.putIfAbsent("Shulker",
                     shulkerPos != null ? shulkerPos
                         : new BlockPos(chunk.getMinBlockX(), 0, chunk.getMinBlockZ()));
+                distinctFeatures.add("Shulker");
             }
             if (smokerCount >= minSmoker) {
                 total += 2;
@@ -1075,9 +1130,32 @@ public class SusChunkFinder extends Module {
                 positions.putIfAbsent("Smoker",
                     smokerPos != null ? smokerPos
                         : new BlockPos(chunk.getMinBlockX(), 0, chunk.getMinBlockZ()));
+                distinctFeatures.add("Smoker");
+            }
+            // ✅ Chest: chỉ tính điểm khi có feature khác HOẶC >= minChest
+            //    → tránh 1 chest đơn lẻ báo chunk ảo
+            if (chestCount >= minChest) {
+                total += 2;
+                counts.put("Chest", 1);
+                positions.putIfAbsent("Chest",
+                    chestPos != null ? chestPos
+                        : new BlockPos(chunk.getMinBlockX(), 0, chunk.getMinBlockZ()));
+                distinctFeatures.add("Chest");
             }
 
-            if (total >= sensitivity) {
+            // ✅ Anti-false-positive: chest đơn lẻ không đủ `sensitivity` sẽ không báo
+            //    Chest chỉ "cứu" chunk khi đã có ít nhất 1 feature khác (distinctFeatures >= 2)
+
+            if (total >= sensitivity && distinctFeatures.size() >= 1) {
+                // ✅ Kiểm tra chest đơn lẻ: nếu chỉ có chest và không có feature nào khác
+                //    → chỉ báo nếu chest >= minChest + sensitivity (cao hơn 1 chút)
+                if (distinctFeatures.size() == 1
+                    && distinctFeatures.contains("Chest")
+                    && chestCount < minChest + 5) {
+                    // 1 chest đơn lẻ, không đủ mạnh → skip
+                    return result;
+                }
+
                 for (Map.Entry<String, Integer> e : counts.entrySet()) {
                     BlockPos p = positions.get(e.getKey());
                     if (p == null) p = new BlockPos(chunk.getMinBlockX(), 0, chunk.getMinBlockZ());
