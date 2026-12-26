@@ -16,3 +16,4 @@
 -keep class com.vxaddon.addon.mixin.** {
     *;
 }
+-ignorewarnings
