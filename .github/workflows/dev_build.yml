@@ -1,5 +1,11 @@
 name: Publish Development Build
-on: push
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -7,28 +13,40 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Set up Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: 21
+          distribution: temurin
+          java-version: '21'
 
-      - name: Build with Gradle
-        run: ./gradlew build
+      - name: Build and obfuscate with Gradle
+        run: ./gradlew --no-daemon clean build
 
-      - name: Release
-        uses: softprops/action-gh-release@v3
+      - name: Verify obfuscated JAR exists
+        run: |
+          test -f build/libs/*-obfuscated.jar
+          jar tf build/libs/*-obfuscated.jar | grep -q 'fabric.mod.json'
+          jar tf build/libs/*-obfuscated.jar | grep -q 'vxaddon.mixins.json'
+
+      - name: Upload obfuscated JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: VxAddon-obfuscated
+          path: build/libs/*-obfuscated.jar
+          if-no-files-found: error
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: snapshot
           name: Dev Build
           prerelease: true
-          files: |
-            ./build/libs/*.jar
+          files: build/libs/*-obfuscated.jar
