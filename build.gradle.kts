@@ -116,9 +116,16 @@ tasks {
 
         // ProGuard must see Minecraft, Fabric, Meteor and Java APIs as libraries.
         libraryjars(configurations.compileClasspath.get())
-        libraryjars(fileTree("${System.getProperty("java.home")}/jmods") {
-            include("*.jmod")
-        })
+
+        // Load Java API modules, but exclude module-info.class from every JMOD.
+        // Tooling modules are omitted to avoid duplicate internal JDK classes.
+        val jmods = fileTree("${System.getProperty("java.home")}/jmods") {
+            include("java.*.jmod")
+            include("jdk.unsupported.jmod")
+        }
+        jmods.files.sortedBy { it.name }.forEach { jmod ->
+            libraryjars("${jmod.absolutePath}(!**.jar;!module-info.class)")
+        }
 
         configuration(file("proguard-rules.pro"))
     }
