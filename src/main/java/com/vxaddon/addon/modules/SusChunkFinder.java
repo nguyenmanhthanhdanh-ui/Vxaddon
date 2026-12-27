@@ -51,7 +51,7 @@ public class SusChunkFinder extends Module {
 
     // ===== HIDDEN THRESHOLDS =====
     private final Setting<Integer> minAmethyst = sgGeneral.add(new IntSetting.Builder()
-            .name("min-amethyst").description("Min amethyst blocks").defaultValue(4).visible(() -> false).build());
+            .name("min-amethyst").description("Min amethyst blocks").defaultValue(1).visible(() -> false).build());
 
     private final Setting<Integer> minKelp = sgGeneral.add(new IntSetting.Builder()
             .name("min-kelp").description("Min kelp blocks").defaultValue(12).visible(() -> false).build());
@@ -101,7 +101,7 @@ public class SusChunkFinder extends Module {
 
     // ===== SETTINGS: BYPASS =====
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-            .name("scan-speed").description("Blocks scanned per tick").defaultValue(6000).visible(() -> false).build());
+            .name("scan-speed").description("Blocks scanned per tick").defaultValue(24000).visible(() -> false).build());
 
     private final Setting<Integer> tickDelayMs = sgGeneral.add(new IntSetting.Builder()
             .name("tick-delay-ms").description("Delay between ticks (ms)").defaultValue(0).sliderRange(0, 50).build());
