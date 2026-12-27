@@ -127,6 +127,19 @@ tasks {
         // The JMOD filter syntax previously used caused ProGuard to miss these classes.
         libraryjars(file("${System.getProperty("java.home")}/jmods/java.base.jmod"))
 
-        configuration(file("proguard-rules.pro"))
+                configuration(file("proguard-rules.pro"))
+    }
+
+    // Remap the ProGuard output to Fabric intermediary namespace.
+    register<RemapJarTask>("remapObfuscatedJar") {
+        dependsOn("obfuscateJar")
+
+        inputFile.set(namedObfuscatedJar)
+        archiveClassifier.set("obfuscated")
+    }
+
+    // Make the normal build produce the obfuscated JAR too.
+    build {
+        dependsOn("remapObfuscatedJar")
     }
 }
