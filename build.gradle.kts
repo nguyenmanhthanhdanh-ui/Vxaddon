@@ -122,10 +122,10 @@ tasks {
         // Compile dependencies are in the same named namespace as the input JAR.
         libraryjars(configurations.compileClasspath.get())
 
-        // Java core APIs (Object, String, java.util, reflection, etc.).
-        libraryjars(
-            "${System.getProperty("java.home")}/jmods/java.base.jmod(!**.jar;!module-info.class)"
-        )
+        // Java 21 core APIs (Object, String, Enum, Class, java.util, etc.).
+        // Pass the JMOD as a File so ProGuard receives the actual module path.
+        // The JMOD filter syntax previously used caused ProGuard to miss these classes.
+        libraryjars(file("${System.getProperty("java.home")}/jmods/java.base.jmod"))
 
         configuration(file("proguard-rules.pro"))
     }
