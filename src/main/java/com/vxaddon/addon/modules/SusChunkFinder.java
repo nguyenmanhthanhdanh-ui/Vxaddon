@@ -28,21 +28,21 @@ public class SusChunkFinder extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
 
     private final Setting<Boolean> amethyst = sgGeneral.add(new BoolSetting.Builder()
-            .name("amethyst").description("Detect amethyst clusters").defaultValue(true).build());
+            .name("amethyst").defaultValue(true).build());
     private final Setting<Boolean> beeNest = sgGeneral.add(new BoolSetting.Builder()
-            .name("bee-nest").description("Detect beehives").defaultValue(true).build());
+            .name("bee-nest").defaultValue(true).build());
     private final Setting<Boolean> kelp = sgGeneral.add(new BoolSetting.Builder()
-            .name("kelp").description("Detect kelp").defaultValue(false).build());
+            .name("kelp").defaultValue(false).build());
     private final Setting<Boolean> vine = sgGeneral.add(new BoolSetting.Builder()
-            .name("vine").description("Detect vines").defaultValue(true).build());
+            .name("vine").defaultValue(true).build());
     private final Setting<Boolean> bamboo = sgGeneral.add(new BoolSetting.Builder()
-            .name("bamboo").description("Detect bamboo").defaultValue(true).build());
+            .name("bamboo").defaultValue(true).build());
     private final Setting<Boolean> spawner = sgGeneral.add(new BoolSetting.Builder()
-            .name("spawner").description("Detect spawners").defaultValue(true).build());
+            .name("spawner").defaultValue(true).build());
     private final Setting<Boolean> suspiciousTerrain = sgGeneral.add(new BoolSetting.Builder()
-            .name("suspicious-terrain").description("Detect player-made terrain").defaultValue(true).build());
+            .name("suspicious-terrain").defaultValue(true).build());
     private final Setting<Boolean> blockEntityScan = sgGeneral.add(new BoolSetting.Builder()
-            .name("block-entity-scan").description("Scan block entities (chests, shulkers, etc)").defaultValue(true).build());
+            .name("block-entity-scan").defaultValue(true).build());
 
     // ===== HIDDEN THRESHOLDS =====
     private final Setting<Integer> minAmethyst = sgGeneral.add(new IntSetting.Builder()
@@ -85,13 +85,13 @@ public class SusChunkFinder extends Module {
 
     // ===== BYPASS =====
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-            .name("scan-speed").defaultValue(6000).visible(() -> false).build());
+            .name("scan-speed").defaultValue(24000).visible(() -> false).build());
     private final Setting<Integer> tickDelayMs = sgGeneral.add(new IntSetting.Builder()
             .name("tick-delay-ms").defaultValue(0).sliderRange(0, 50).build());
     private final Setting<Integer> jitterMs = sgGeneral.add(new IntSetting.Builder()
             .name("jitter-ms").defaultValue(2).sliderRange(0, 10).build());
     private final Setting<Integer> maxActiveChunks = sgGeneral.add(new IntSetting.Builder()
-            .name("max-active-chunks").defaultValue(2).sliderRange(1, 8).build());
+            .name("max-active-chunks").defaultValue(4).sliderRange(1, 8).build());
     private final Setting<Boolean> strictLoaded = sgGeneral.add(new BoolSetting.Builder()
             .name("strict-loaded").defaultValue(true).build());
     private final Setting<Boolean> skipUnvisited = sgGeneral.add(new BoolSetting.Builder()
@@ -116,8 +116,6 @@ public class SusChunkFinder extends Module {
             .name("deep-min-y").defaultValue(-64).sliderRange(-128, 0).build());
     private final Setting<Integer> deepMaxY = sgGeneral.add(new IntSetting.Builder()
             .name("deep-max-y").defaultValue(320).sliderRange(0, 320).build());
-    private final Setting<Integer> minBlockY = sgGeneral.add(new IntSetting.Builder()
-            .name("min-block-y").defaultValue(-64).sliderRange(-128, 0).build());
 
     // ===== STATE =====
     private final Map<ChunkPos, Detection> cache = new HashMap<>();
@@ -181,7 +179,6 @@ public class SusChunkFinder extends Module {
 
         int currentTick = ++tickCounter;
 
-        // Bypass anti-pattern: tick delay + jitter random
         if (currentTick < jitterSkipUntilTick) return;
         if (tickDelayMs.get() > 0 && currentTick % 2 == 0) return;
         if (jitterMs.get() > 0 && rng.nextInt(Math.max(1, jitterMs.get() + 1)) == 0) {
@@ -189,7 +186,6 @@ public class SusChunkFinder extends Module {
             return;
         }
 
-        // Rescan pass
         if (currentTick - scanPassTick >= RESCAN_INTERVAL) {
             scanPassTick = currentTick;
             scannedThisPass.clear();
@@ -226,7 +222,7 @@ public class SusChunkFinder extends Module {
         }
     }
 
-    // ===== QUEUE =====
+    // ===== QUEUE (chạy song song nhiều task, chia budget đều) =====
     private void processScanQueue() {
         activeTasks.removeIf(t -> t.isDone);
 
@@ -234,11 +230,13 @@ public class SusChunkFinder extends Module {
             activeTasks.add(scanQueue.remove(0));
         }
 
-        int budget = scanSpeed.get();
+        int totalBudget = scanSpeed.get();
+        if (activeTasks.isEmpty()) return;
+
+        // Chia budget cho các task active — tăng tốc độ tổng khi maxActiveChunks cao
+        int perTask = Math.max(1, totalBudget / activeTasks.size());
         for (ScanTask task : activeTasks) {
-            if (budget <= 0) break;
-            task.process(budget);
-            budget -= task.processedThisTick;
+            task.process(perTask);
         }
     }
 
@@ -257,6 +255,10 @@ public class SusChunkFinder extends Module {
         LevelChunk chunk;
         boolean chunkResolved = false;
 
+        // Cache sections để không gọi getSection() mỗi block
+        LevelChunkSection[] sections;
+        int minSectionIdx, maxSectionIdx;
+
         ScanTask(ChunkPos chunkPos, int minY, int maxY) {
             this.chunkPos = chunkPos;
             this.minY = minY;
@@ -268,11 +270,15 @@ public class SusChunkFinder extends Module {
             processedThisTick = 0;
 
             if (!chunkResolved) {
-                // QUAN TRỌNG: lấy chunk trực tiếp từ chunkSource, KHÔNG phụ thuộc render/freecam
                 chunk = mc.level.getChunkSource().getChunk(chunkPos.x, chunkPos.z, false);
+                if (chunk != null) {
+                    sections = chunk.getSections();
+                    minSectionIdx = chunk.getSectionIndex(minY);
+                    maxSectionIdx = chunk.getSectionIndex(maxY - 1);
+                }
                 chunkResolved = true;
             }
-            if (chunk == null) {
+            if (chunk == null || sections == null) {
                 finish();
                 isDone = true;
                 return;
@@ -289,13 +295,16 @@ public class SusChunkFinder extends Module {
                 int localZ = (index >> 4) & 15;
                 int y = (index >> 8) + minY;
 
-                // Kiểm tra section có tồn tại không (bypass mọi giới hạn Y client)
-                int sectionIdx = chunk.getSectionIndex(y);
-                if (sectionIdx >= 0 && sectionIdx < chunk.getSections().length) {
-                    LevelChunkSection section = chunk.getSection(sectionIdx);
-                    if (section != null && !section.hasOnlyAir()) {
-                        BlockPos pos = new BlockPos(baseX + localX, y, baseZ + localZ);
-                        checkBlock(pos, localX, y, localZ);
+                // Lấy section cache + check hasOnlyAir nhanh
+                int secIdx = (y >> 4) - (minY >> 4) + minSectionIdx;
+                if (secIdx >= 0 && secIdx < sections.length) {
+                    LevelChunkSection sec = sections[secIdx];
+                    if (sec != null && !sec.hasOnlyAir()) {
+                        BlockState state = sec.getBlockState(localX, y & 15, localZ);
+                        if (!state.isAir()) {
+                            BlockPos pos = new BlockPos(baseX + localX, y, baseZ + localZ);
+                            checkBlock(pos, state);
+                        }
                     }
                 }
                 index++;
@@ -309,10 +318,7 @@ public class SusChunkFinder extends Module {
             }
         }
 
-        void checkBlock(BlockPos pos, int lx, int y, int lz) {
-            BlockState state = chunk.getBlockState(new BlockPos(lx, y, lz));
-            if (state.isAir()) return;
-
+        void checkBlock(BlockPos pos, BlockState state) {
             if (amethyst.get() && isAmethyst(state)) addCount("amethyst", pos);
             if (beeNest.get() && isBeeNest(state)) addCount("bee_nest", pos);
             if (kelp.get() && (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT))) addCount("kelp", pos);
@@ -330,7 +336,11 @@ public class SusChunkFinder extends Module {
             int lx = start.getX() - chunkPos.x * 16;
             int lz = start.getZ() - chunkPos.z * 16;
             for (int y = start.getY(); y >= minY && count < MAX_VINE_SCAN; y--) {
-                BlockState s = chunk.getBlockState(new BlockPos(lx, y, lz));
+                int secIdx = (y >> 4) - (minY >> 4) + minSectionIdx;
+                if (secIdx < 0 || secIdx >= sections.length) break;
+                LevelChunkSection sec = sections[secIdx];
+                if (sec == null || sec.hasOnlyAir()) break;
+                BlockState s = sec.getBlockState(lx, y & 15, lz);
                 if (s.is(Blocks.VINE)) count++;
                 else break;
             }
@@ -355,7 +365,6 @@ public class SusChunkFinder extends Module {
             int susCount = counts.getOrDefault("suspicious_terrain", 0);
 
             total += amethystCount;
-            // Bee nest: đạt >= 5 → báo (cộng điểm mạnh)
             if (beeCount >= minBeeNest.get()) total += beeCount * 1.5;
             else total += beeCount;
             if (kelpCount >= minKelp.get()) total += 2;
@@ -364,17 +373,14 @@ public class SusChunkFinder extends Module {
             total += spawnerCount * 2.0;
             total += susCount;
 
-            // Bonus đa dạng feature
             if (distinctFeatures.size() >= 3) total += distinctFeatures.size();
 
             if (blockEntityScan.get()) total += scanBlockEntities();
 
-            // Trial chamber bypass
             if (ignoreTrialChamber.get() && isInsideTrialChamber(chunkPos)) {
                 total *= 0.5;
             }
 
-            // Forced detection
             boolean forcedSus = amethystCount >= minAmethyst.get()
                     || beeCount >= minBeeNest.get();
             if (forcedSus) total = Math.max(total, sensitivity.get());
@@ -446,7 +452,6 @@ public class SusChunkFinder extends Module {
     // ===== CHUNK UTILS =====
     private boolean isChunkFullyLoaded(ChunkPos pos) {
         if (mc.level == null) return false;
-        // Kiểm tra chunk đã load trong chunkSource (không phụ thuộc render/freecam)
         return mc.level.getChunkSource().getChunk(pos.x, pos.z, false) != null
                 && mc.level.getChunkSource().hasChunk(pos.x, pos.z);
     }
@@ -459,7 +464,6 @@ public class SusChunkFinder extends Module {
     private boolean isInsideTrialChamber(ChunkPos pos) {
         int radius = trialChamberRadius.get();
         if (radius <= 0) return false;
-        // Heuristic trial chamber (Y -40..-20 vùng 8x8 chunk)
         return pos.x % (radius * 2) == 0 && pos.z % (radius * 2) == 0;
     }
 
@@ -504,7 +508,6 @@ public class SusChunkFinder extends Module {
                 event.renderer.box(x, minY, z, x + 16, maxY, z + 16,
                         susColor.get(), susColor.get(), shapeMode.get(), fillOpacity.get());
 
-                // Tracer luôn theo vị trí player HIỆN TẠI (không trễ)
                 if (tracers.get() && mc.player != null) {
                     Vec3 eye = mc.player.getEyePosition();
                     event.renderer.line(eye.x, eye.y, eye.z, x + 8, maxY, z + 8, susColor.get());
