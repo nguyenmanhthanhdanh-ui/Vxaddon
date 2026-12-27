@@ -74,13 +74,13 @@ public class SusChunkFinder extends Module {
         .build());
 
     private final Setting<Integer> distance = sgGeneral.add(new IntSetting.Builder()
-        .name("distance").defaultValue(4).min(1).max(32)
+        .name("distance").defaultValue(8).min(1).max(32)
         .sliderMin(1).sliderMax(32)
         .description("Bán kính chunk quét quanh player")
         .build());
 
     private final Setting<Integer> sensitivity = sgGeneral.add(new IntSetting.Builder()
-        .name("sensitivity").defaultValue(5).min(1).max(30)
+        .name("sensitivity").defaultValue(3).min(1).max(30)
         .sliderMin(1).sliderMax(30)
         .description("Tổng điểm nghi ngờ trong 1 chunk để báo (cao → ít chunk ảo hơn)")
         .build());
@@ -123,7 +123,7 @@ public class SusChunkFinder extends Module {
         .visible(() -> false).build());
 
     private final Setting<Integer> minShulker = sgEntity.add(new IntSetting.Builder()
-        .name("min-shulker").defaultValue(1).min(1).max(256)
+        .name("min-shulker").defaultValue(5).min(1).max(256)
         .visible(() -> false).build());
 
     private final Setting<Integer> minSmoker = sgEntity.add(new IntSetting.Builder()
