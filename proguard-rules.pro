@@ -20,7 +20,3 @@
 -keep class com.vxaddon.addon.mixin.** {
     *;
 }
-
-# Keep the two Fabric metadata resources in the archive.
--keepresourcefiles fabric.mod.json
--keepresourcefiles vxaddon.mixins.json
