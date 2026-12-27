@@ -27,7 +27,7 @@ jobs:
           java-version: '21'
 
       - name: Build and obfuscate with Gradle
-        run: ./gradlew --no-daemon clean build
+        run: ./gradlew --no-daemon clean build --info --stacktrace
 
       - name: Verify obfuscated JAR exists
         run: |
