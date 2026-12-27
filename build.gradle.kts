@@ -1,4 +1,6 @@
 import proguard.gradle.ProGuardTask
+import net.fabricmc.loom.task.RemapJarTask
+import org.gradle.jvm.tasks.Jar
 
 buildscript {
     repositories {
@@ -68,8 +70,10 @@ fun toMinecraftCompat(version: String): String {
     return version
 }
 
-val obfuscatedJar = layout.buildDirectory.file(
-    "libs/${archivesBaseName}-${project.version}-obfuscated.jar"
+// ProGuard runs on the named (development) JAR first. Loom then remaps
+// that obfuscated JAR to Fabric's intermediary namespace.
+val namedObfuscatedJar = layout.buildDirectory.file(
+    "tmp/${archivesBaseName}-${project.version}-obfuscated-named.jar"
 )
 
 tasks {
@@ -109,28 +113,28 @@ tasks {
     }
 
     register<ProGuardTask>("obfuscateJar") {
-        dependsOn("remapJar")
+        dependsOn("jar")
 
-        injars(named("remapJar").get().outputs.files)
-        outjars(obfuscatedJar.get().asFile)
+        // Obfuscate the named JAR so its references match compileClasspath.
+        injars(named<Jar>("jar").get().archiveFile)
+        outjars(namedObfuscatedJar.get().asFile)
 
-        // ProGuard must see Minecraft, Fabric, Meteor and Java APIs as libraries.
+        // Compile dependencies are in the same named namespace as the input JAR.
         libraryjars(configurations.compileClasspath.get())
 
-        // Load Java API modules, but exclude module-info.class from every JMOD.
-        // Tooling modules are omitted to avoid duplicate internal JDK classes.
-        val jmods = fileTree("${System.getProperty("java.home")}/jmods") {
-            include("java.*.jmod")
-            include("jdk.unsupported.jmod")
-        }
-        jmods.files.sortedBy { it.name }.forEach { jmod ->
-            libraryjars("${jmod.absolutePath}(!**.jar;!module-info.class)")
-        }
+        // Java core APIs (Object, String, java.util, reflection, etc.).
+        libraryjars(
+            "${System.getProperty("java.home")}/jmods/java.base.jmod(!**.jar;!module-info.class)"
+        )
 
         configuration(file("proguard-rules.pro"))
     }
 
-    named("build") {
+    // Remap the already-obfuscated named JAR to intermediary for Minecraft.
+    named<RemapJarTask>("remapJar") {
         dependsOn("obfuscateJar")
+        inputFile.set(namedObfuscatedJar)
+        archiveClassifier.set("obfuscated")
     }
+
 }
