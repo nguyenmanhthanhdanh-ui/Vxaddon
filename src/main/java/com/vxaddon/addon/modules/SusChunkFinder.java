@@ -51,13 +51,13 @@ public class SusChunkFinder extends Module {
 
     // ===== HIDDEN THRESHOLDS =====
     private final Setting<Integer> minAmethyst = sgGeneral.add(new IntSetting.Builder()
-            .name("min-amethyst").description("Min amethyst blocks").defaultValue(4).visible(false).build());
+            .name("min-amethyst").description("Min amethyst blocks").defaultValue(4).visible(() -> false).build());
 
     private final Setting<Integer> minKelp = sgGeneral.add(new IntSetting.Builder()
-            .name("min-kelp").description("Min kelp blocks").defaultValue(12).visible(false).build());
+            .name("min-kelp").description("Min kelp blocks").defaultValue(12).visible(() -> false).build());
 
     private final Setting<Integer> minVine = sgGeneral.add(new IntSetting.Builder()
-            .name("min-vine").description("Min vine length").defaultValue(28).visible(false).build());
+            .name("min-vine").description("Min vine length").defaultValue(28).visible(() -> false).build());
 
     private final Setting<Integer> minBamboo = sgGeneral.add(new IntSetting.Builder()
             .name("min-bamboo").description("Min bamboo blocks").defaultValue(11).sliderRange(11, 3000).build());
@@ -101,7 +101,7 @@ public class SusChunkFinder extends Module {
 
     // ===== SETTINGS: BYPASS =====
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-            .name("scan-speed").description("Blocks scanned per tick").defaultValue(6000).visible(false).build());
+            .name("scan-speed").description("Blocks scanned per tick").defaultValue(6000).visible(() -> false).build());
 
     private final Setting<Integer> tickDelayMs = sgGeneral.add(new IntSetting.Builder()
             .name("tick-delay-ms").description("Delay between ticks (ms)").defaultValue(0).sliderRange(0, 50).build());
@@ -155,6 +155,7 @@ public class SusChunkFinder extends Module {
     private ClientLevel lastLevel;
     private int lastSettingsHash;
     private int lastScanTick = -1;
+    private int tickCounter = 0;
     private final List<ScanTask> activeTasks = new ArrayList<>();
 
     private static final int RESCAN_INTERVAL = 100;
@@ -196,7 +197,7 @@ public class SusChunkFinder extends Module {
             lastSettingsHash = hash;
         }
 
-        int currentTick = mc.player.age();
+        int currentTick = ++tickCounter;
         if (currentTick == lastScanTick) return;
         lastScanTick = currentTick;
 
@@ -443,7 +444,10 @@ public class SusChunkFinder extends Module {
     private boolean isAmethyst(BlockState state) {
         return state.is(Blocks.AMETHYST_BLOCK)
                 || state.is(Blocks.BUDDING_AMETHYST)
-                || state.getBlock() instanceof net.minecraft.world.level.block.SmallAmethystClusterBlock;
+                || state.is(Blocks.SMALL_AMETHYST_BUD)
+                || state.is(Blocks.MEDIUM_AMETHYST_BUD)
+                || state.is(Blocks.LARGE_AMETHYST_BUD)
+                || state.is(Blocks.AMETHYST_CLUSTER);
     }
 
     private boolean isBeeNest(BlockState state) {
@@ -478,7 +482,7 @@ public class SusChunkFinder extends Module {
                 || state.is(Blocks.RED_SANDSTONE)
                 || state.is(Blocks.SANDSTONE)
                 || state.is(Blocks.NETHER_BRICKS)
-                || state.is(Blocks.REDRocked_NETHER_BRICKS)) {
+                || state.is(Blocks.RED_NETHER_BRICKS)) {
             return true;
         }
         return false;
@@ -502,7 +506,7 @@ public class SusChunkFinder extends Module {
         hash = 31 * hash + (spawner.get() ? 1 : 0);
         hash = 31 * hash + (suspiciousTerrain.get() ? 1 : 0);
         hash = 31 * hash + (blockEntityScan.get() ? 1 : 0);
-        hash = 31 * hash + deepScan.get() ? 1 : 0;
+        hash = 31 * hash + (deepScan.get() ? 1 : 0);
         hash = 31 * hash + sensitivity.get();
         hash = 31 * hash + distance.get();
         hash = 31 * hash + scanSpeed.get();
@@ -545,7 +549,8 @@ public class SusChunkFinder extends Module {
                 if (tracers.get()) {
                     event.renderer.line(
                             camPos.x, camPos.y, camPos.z,
-                            x + 8, maxY, z + 8
+                            x + 8, maxY, z + 8,
+                            susColor.get()
                     );
                 }
             }
