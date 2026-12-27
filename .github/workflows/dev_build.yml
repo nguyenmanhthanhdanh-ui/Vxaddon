@@ -31,7 +31,7 @@ jobs:
       - name: Debug obfuscation output
         run: |
           echo "=== TASKS ==="
-          ./gradlew tasks --all | grep -Ei 'obfus|remap'
+          ./gradlew tasks --all | grep -Ei 'obfus|remap' || true
           echo "=== ALL JAR FILES ==="
           find build -type f -name '*.jar' -print
       - name: Verify obfuscated JAR exists
