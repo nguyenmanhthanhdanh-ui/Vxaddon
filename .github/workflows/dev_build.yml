@@ -28,7 +28,12 @@ jobs:
 
       - name: Build and obfuscate with Gradle
         run: ./gradlew --no-daemon clean build --info --stacktrace
-
+      - name: Debug obfuscation output
+        run: |
+          echo "=== TASKS ==="
+          ./gradlew tasks --all | grep -Ei 'obfus|remap'
+          echo "=== ALL JAR FILES ==="
+          find build -type f -name '*.jar' -print
       - name: Verify obfuscated JAR exists
         run: |
           find build/libs -maxdepth 1 -type f -name '*-obfuscated.jar' -print -quit | grep -q . || { echo "ERROR: Không tìm thấy JAR obfuscated"; ls -lah build/libs; exit 1; }
