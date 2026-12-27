@@ -129,12 +129,4 @@ tasks {
 
         configuration(file("proguard-rules.pro"))
     }
-
-    // Remap the already-obfuscated named JAR to intermediary for Minecraft.
-    named<RemapJarTask>("remapJar") {
-        dependsOn("obfuscateJar")
-        inputFile.set(namedObfuscatedJar)
-        archiveClassifier.set("obfuscated")
-    }
-
 }
