@@ -86,7 +86,7 @@ public class SusChunkFinder extends Module {
         .build());
 
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-        .name("scan-speed").defaultValue(24000).min(1000).max(100000)
+        .name("scan-speed").defaultValue(6000).min(1000).max(100000)
         .visible(() -> false).build());
 
     private final Setting<Boolean> chatFeedback = sgGeneral.add(new BoolSetting.Builder()
