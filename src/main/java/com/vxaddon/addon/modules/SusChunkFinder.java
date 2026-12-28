@@ -85,7 +85,7 @@ public class SusChunkFinder extends Module {
 
     // ===== BYPASS =====
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-            .name("scan-speed").defaultValue(24000).visible(() -> false).build());
+            .name("scan-speed").defaultValue(40000).visible(() -> false).build());
     private final Setting<Integer> tickDelayMs = sgGeneral.add(new IntSetting.Builder()
             .name("tick-delay-ms").defaultValue(0).sliderRange(0, 50).build());
     private final Setting<Integer> jitterMs = sgGeneral.add(new IntSetting.Builder()
