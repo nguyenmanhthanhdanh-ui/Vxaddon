@@ -5,6 +5,7 @@ import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -13,6 +14,8 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BeehiveBlock;
+import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -53,29 +56,31 @@ public class SusChunkFinder extends Module {
             .name("min-vine").defaultValue(28).visible(() -> false).build());
     private final Setting<Integer> minBamboo = sgGeneral.add(new IntSetting.Builder()
             .name("min-bamboo").defaultValue(11).sliderRange(11, 3000).build());
-    private final Setting<Integer> minBeeNest = sgGeneral.add(new IntSetting.Builder()
-            .name("min-bee-nest").defaultValue(5).visible(() -> false).build());
 
     // ===== SETTINGS: RENDER =====
     private final SettingGroup sgRender = settings.createGroup("Render");
     private final Setting<Boolean> showChunk = sgRender.add(new BoolSetting.Builder()
             .name("show-chunk").defaultValue(true).build());
-    private final Setting<Integer> showChunkHeight = sgRender.add(new IntSetting.Builder()
-            .name("show-chunk-height").defaultValue(100).sliderRange(-64, 320).build());
-    private final Setting<Boolean> tracers = sgRender.add(new BoolSetting.Builder()
-            .name("tracers").defaultValue(true).build());
+    private final Setting<Boolean> pillarBeam = sgRender.add(new BoolSetting.Builder()
+            .name("pillar-beam").description("Vertical light beam from -64 to 320").defaultValue(true).build());
     private final Setting<ShapeMode> shapeMode = sgRender.add(new EnumSetting.Builder<ShapeMode>()
             .name("shape-mode").defaultValue(ShapeMode.Both).build());
     private final Setting<Integer> fillOpacity = sgRender.add(new IntSetting.Builder()
-            .name("fill-opacity").defaultValue(35).sliderRange(0, 255).build());
+            .name("fill-opacity").defaultValue(40).sliderRange(0, 255).build());
     private final Setting<SettingColor> susColor = sgRender.add(new ColorSetting.Builder()
             .name("sus-color").defaultValue(new SettingColor(255, 64, 220, 255)).build());
+    private final Setting<SettingColor> beamColor = sgRender.add(new ColorSetting.Builder()
+            .name("beam-color").defaultValue(new SettingColor(255, 120, 255, 200)).build());
     private final Setting<SettingColor> debugColor = sgRender.add(new ColorSetting.Builder()
             .name("debug-color").defaultValue(new SettingColor(220, 100, 255, 255)).build());
+    private final Setting<Boolean> tracers = sgRender.add(new BoolSetting.Builder()
+            .name("tracers").defaultValue(true).build());
     private final Setting<Boolean> showDebugChunks = sgRender.add(new BoolSetting.Builder()
             .name("show-debug-chunks").defaultValue(true).build());
     private final Setting<Boolean> debugTracers = sgRender.add(new BoolSetting.Builder()
             .name("debug-tracers").defaultValue(true).build());
+    private final Setting<Integer> beamWidth = sgRender.add(new IntSetting.Builder()
+            .name("beam-width").defaultValue(2).sliderRange(1, 8).build());
 
     // ===== CHAT =====
     private final Setting<Boolean> chatFeedback = sgGeneral.add(new BoolSetting.Builder()
@@ -85,7 +90,7 @@ public class SusChunkFinder extends Module {
 
     // ===== BYPASS =====
     private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-            .name("scan-speed").defaultValue(40000).visible(() -> false).build());
+            .name("scan-speed").defaultValue(24000).visible(() -> false).build());
     private final Setting<Integer> tickDelayMs = sgGeneral.add(new IntSetting.Builder()
             .name("tick-delay-ms").defaultValue(0).sliderRange(0, 50).build());
     private final Setting<Integer> jitterMs = sgGeneral.add(new IntSetting.Builder()
@@ -222,7 +227,7 @@ public class SusChunkFinder extends Module {
         }
     }
 
-    // ===== QUEUE (chạy song song nhiều task, chia budget đều) =====
+    // ===== QUEUE =====
     private void processScanQueue() {
         activeTasks.removeIf(t -> t.isDone);
 
@@ -233,7 +238,6 @@ public class SusChunkFinder extends Module {
         int totalBudget = scanSpeed.get();
         if (activeTasks.isEmpty()) return;
 
-        // Chia budget cho các task active — tăng tốc độ tổng khi maxActiveChunks cao
         int perTask = Math.max(1, totalBudget / activeTasks.size());
         for (ScanTask task : activeTasks) {
             task.process(perTask);
@@ -251,13 +255,13 @@ public class SusChunkFinder extends Module {
         final Map<String, Integer> counts = new HashMap<>();
         final Map<String, BlockPos> positions = new HashMap<>();
         final Set<String> distinctFeatures = new HashSet<>();
+        boolean hasFullBeehive = false;
+        BlockPos fullBeehivePos = null;
 
         LevelChunk chunk;
-        boolean chunkResolved = false;
-
-        // Cache sections để không gọi getSection() mỗi block
         LevelChunkSection[] sections;
-        int minSectionIdx, maxSectionIdx;
+        boolean chunkResolved = false;
+        int maxSectionIdx;
 
         ScanTask(ChunkPos chunkPos, int minY, int maxY) {
             this.chunkPos = chunkPos;
@@ -273,8 +277,7 @@ public class SusChunkFinder extends Module {
                 chunk = mc.level.getChunkSource().getChunk(chunkPos.x, chunkPos.z, false);
                 if (chunk != null) {
                     sections = chunk.getSections();
-                    minSectionIdx = chunk.getSectionIndex(minY);
-                    maxSectionIdx = chunk.getSectionIndex(maxY - 1);
+                    maxSectionIdx = sections.length - 1;
                 }
                 chunkResolved = true;
             }
@@ -293,17 +296,55 @@ public class SusChunkFinder extends Module {
             while (index < total && processed < budget) {
                 int localX = index & 15;
                 int localZ = (index >> 4) & 15;
-                int y = (index >> 8) + minY;
+                int y = maxY - 1 - (index >> 8);
 
-                // Lấy section cache + check hasOnlyAir nhanh
-                int secIdx = (y >> 4) - (minY >> 4) + minSectionIdx;
-                if (secIdx >= 0 && secIdx < sections.length) {
+                int secIdx = (y - chunk.getMinSectionY() * 16) >> 4;
+                if (secIdx >= 0 && secIdx <= maxSectionIdx) {
                     LevelChunkSection sec = sections[secIdx];
                     if (sec != null && !sec.hasOnlyAir()) {
                         BlockState state = sec.getBlockState(localX, y & 15, localZ);
                         if (!state.isAir()) {
-                            BlockPos pos = new BlockPos(baseX + localX, y, baseZ + localZ);
-                            checkBlock(pos, state);
+                            BlockPos pos = null;
+                            if (amethyst.get() && isAmethyst(state)) {
+                                pos = new BlockPos(baseX + localX, y, baseZ + localZ);
+                                addCount("amethyst", pos);
+                            }
+                            if (beeNest.get() && isBeeNest(state)) {
+                                BlockPos bp = new BlockPos(baseX + localX, y, baseZ + localZ);
+                                // Check FULL mật ong
+                                if (isFullHoney(bp)) {
+                                    hasFullBeehive = true;
+                                    if (fullBeehivePos == null) fullBeehivePos = bp.immutable();
+                                    addCount("bee_nest_full", bp);
+                                    positions.putIfAbsent("bee_nest_full", bp.immutable());
+                                    distinctFeatures.add("bee_nest_full");
+                                } else {
+                                    addCount("bee_nest", bp);
+                                }
+                            }
+                            if (kelp.get() && (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT))) {
+                                if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
+                                addCount("kelp", pos);
+                            }
+                            if (vine.get() && state.is(Blocks.VINE) && !counts.containsKey("vine")) {
+                                int len = scanVineColumn(localX, y, localZ);
+                                if (len >= minVine.get()) {
+                                    if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
+                                    addCount("vine", pos);
+                                }
+                            }
+                            if (bamboo.get() && state.is(Blocks.BAMBOO)) {
+                                if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
+                                addCount("bamboo", pos);
+                            }
+                            if (spawner.get() && state.is(Blocks.SPAWNER)) {
+                                if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
+                                addCount("spawner", pos);
+                            }
+                            if (suspiciousTerrain.get() && isSuspiciousTerrain(state)) {
+                                if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
+                                addCount("suspicious_terrain", pos);
+                            }
                         }
                     }
                 }
@@ -318,26 +359,26 @@ public class SusChunkFinder extends Module {
             }
         }
 
-        void checkBlock(BlockPos pos, BlockState state) {
-            if (amethyst.get() && isAmethyst(state)) addCount("amethyst", pos);
-            if (beeNest.get() && isBeeNest(state)) addCount("bee_nest", pos);
-            if (kelp.get() && (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT))) addCount("kelp", pos);
-            if (vine.get() && state.is(Blocks.VINE) && !counts.containsKey("vine")) {
-                int len = scanVineColumn(pos);
-                if (len >= minVine.get()) addCount("vine", pos);
+        // Check block entity beehive có ong + mật ong (honey level == max)
+        boolean isFullHoney(BlockPos pos) {
+            if (mc.level == null || chunk == null) return false;
+            BlockEntity be = chunk.getBlockEntity(pos);
+            if (!(be instanceof BeehiveBlockEntity hive)) return false;
+            // Check honey level qua block state (MAX_HONEY_LEVEL = 5)
+            BlockState st = chunk.getBlockState(new BlockPos(pos.getX() - chunkPos.x * 16, pos.getY(), pos.getZ() - chunkPos.z * 16));
+            if (st.hasProperty(BeehiveBlock.HONEY_LEVEL)) {
+                int level = st.getValue(BeehiveBlock.HONEY_LEVEL);
+                // Full mật = honey level max (5)
+                return level >= 5;
             }
-            if (bamboo.get() && state.is(Blocks.BAMBOO)) addCount("bamboo", pos);
-            if (spawner.get() && state.is(Blocks.SPAWNER)) addCount("spawner", pos);
-            if (suspiciousTerrain.get() && isSuspiciousTerrain(state)) addCount("suspicious_terrain", pos);
+            return false;
         }
 
-        int scanVineColumn(BlockPos start) {
+        int scanVineColumn(int lx, int startY, int lz) {
             int count = 0;
-            int lx = start.getX() - chunkPos.x * 16;
-            int lz = start.getZ() - chunkPos.z * 16;
-            for (int y = start.getY(); y >= minY && count < MAX_VINE_SCAN; y--) {
-                int secIdx = (y >> 4) - (minY >> 4) + minSectionIdx;
-                if (secIdx < 0 || secIdx >= sections.length) break;
+            for (int y = startY; y >= minY && count < MAX_VINE_SCAN; y--) {
+                int secIdx = (y - chunk.getMinSectionY() * 16) >> 4;
+                if (secIdx < 0 || secIdx > maxSectionIdx) break;
                 LevelChunkSection sec = sections[secIdx];
                 if (sec == null || sec.hasOnlyAir()) break;
                 BlockState s = sec.getBlockState(lx, y & 15, lz);
@@ -357,7 +398,7 @@ public class SusChunkFinder extends Module {
             double total = 0;
 
             int amethystCount = counts.getOrDefault("amethyst", 0);
-            int beeCount = counts.getOrDefault("bee_nest", 0);
+            int beeFullCount = counts.getOrDefault("bee_nest_full", 0);
             int kelpCount = counts.getOrDefault("kelp", 0);
             int vineCount = counts.getOrDefault("vine", 0);
             int bambooCount = counts.getOrDefault("bamboo", 0);
@@ -365,8 +406,8 @@ public class SusChunkFinder extends Module {
             int susCount = counts.getOrDefault("suspicious_terrain", 0);
 
             total += amethystCount;
-            if (beeCount >= minBeeNest.get()) total += beeCount * 1.5;
-            else total += beeCount;
+            // Bee nest full mật: MỖI tổ full → +2.5 điểm, đủ báo ngay
+            if (hasFullBeehive) total += 2.5 * beeFullCount;
             if (kelpCount >= minKelp.get()) total += 2;
             total += vineCount;
             if (bambooCount >= minBamboo.get()) total += 1.5;
@@ -381,8 +422,8 @@ public class SusChunkFinder extends Module {
                 total *= 0.5;
             }
 
-            boolean forcedSus = amethystCount >= minAmethyst.get()
-                    || beeCount >= minBeeNest.get();
+            // FORCE BÁO: amethyst >= 4 HOẶC có tổ ong FULL MẬT
+            boolean forcedSus = amethystCount >= minAmethyst.get() || hasFullBeehive;
             if (forcedSus) total = Math.max(total, sensitivity.get());
 
             scannedChunks.add(chunkPos);
@@ -394,8 +435,9 @@ public class SusChunkFinder extends Module {
 
                 if (chatFeedback.get() && !alertedChunks.contains(chunkPos)) {
                     alertedChunks.add(chunkPos);
-                    info(String.format("SusChunkFinder X:%d Y:%d Z:%d (score=%.1f, features=%d)",
-                            chunkPos.x * 16, 64, chunkPos.z * 16, total, distinctFeatures.size()));
+                    String extra = hasFullBeehive ? " [FULL HONEY]" : "";
+                    info(String.format("SusChunkFinder X:%d Y:%d Z:%d (score=%.1f, features=%d)%s",
+                            chunkPos.x * 16, 64, chunkPos.z * 16, total, distinctFeatures.size(), extra));
                 }
                 if (feedbackSound.get() && mc.player != null) {
                     mc.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.5f, 1.5f);
@@ -493,24 +535,74 @@ public class SusChunkFinder extends Module {
     private void onRender(Render3DEvent event) {
         if (mc.gameRenderer.getMainCamera() == null) return;
         Vec3 cam = mc.gameRenderer.getMainCamera().position();
+        long time = System.currentTimeMillis();
 
         if (showChunk.get()) {
             double maxDist = distance.get() * 16.0;
+            int beamMinY = mc.level != null ? mc.level.getMinY() : -64;
+            int beamMaxY = mc.level != null ? mc.level.getMaxY() : 320;
+
             for (Map.Entry<ChunkPos, Detection> e : cache.entrySet()) {
                 ChunkPos cp = e.getKey();
+                Detection det = e.getValue();
                 int x = cp.x * 16, z = cp.z * 16;
                 double d = Math.sqrt(Math.pow(x + 8 - cam.x, 2) + Math.pow(z + 8 - cam.z, 2));
                 if (d > maxDist) continue;
 
-                int minY = deepMinY.get();
-                int maxY = minY + showChunkHeight.get();
+                // Pulse effect
+                float pulse = 0.75f + 0.25f * (float) Math.sin(time / 400.0 + (x + z) * 0.01);
+                Color col = new Color(
+                        (int) (susColor.get().r * pulse),
+                        (int) (susColor.get().g * pulse),
+                        (int) (susColor.get().b * pulse),
+                        susColor.get().a
+                );
 
-                event.renderer.box(x, minY, z, x + 16, maxY, z + 16,
-                        susColor.get(), susColor.get(), shapeMode.get(), fillOpacity.get());
+                // 1. CỘT TIA SÁNG từ -64 đến 320 (beam)
+                if (pillarBeam.get()) {
+                    int w = beamWidth.get();
+                    double cx = x + 8, cz = z + 8;
+                    double half = w / 2.0;
 
+                    Color beamCol = beamColor.get();
+                    int beamAlpha = (int) (beamCol.a * pulse);
+                    Color bc = new Color(beamCol.r, beamCol.g, beamCol.b, beamAlpha);
+
+                    // Outer box (beam body)
+                    event.renderer.box(
+                            cx - half, beamMinY, cz - half,
+                            cx + half, beamMaxY, cz + half,
+                            bc, bc, ShapeMode.Sides, Math.min(120, fillOpacity.get() + 30)
+                    );
+
+                    // Inner core (bright)
+                    Color coreCol = new Color(255, 255, 255, (int) (200 * pulse));
+                    event.renderer.box(
+                            cx - half * 0.3, beamMinY, cz - half * 0.3,
+                            cx + half * 0.3, beamMaxY, cz + half * 0.3,
+                            coreCol, coreCol, ShapeMode.Lines, 0
+                    );
+
+                    // 4 vertical corner lines (glow edges)
+                    event.renderer.line(cx - half, beamMinY, cz - half, cx - half, beamMaxY, cz - half, bc);
+                    event.renderer.line(cx + half, beamMinY, cz - half, cx + half, beamMaxY, cz - half, bc);
+                    event.renderer.line(cx - half, beamMinY, cz + half, cx - half, beamMaxY, cz + half, bc);
+                    event.renderer.line(cx + half, beamMinY, cz + half, cx + half, beamMaxY, cz + half, bc);
+                }
+
+                // 2. NỀN CHUNK (box dạng nền, không phải cột)
+                int baseY = deepMinY.get();
+                int topY = baseY + 3;
+                event.renderer.box(
+                        x, baseY, z,
+                        x + 16, topY, z + 16,
+                        col, col, shapeMode.get(), fillOpacity.get()
+                );
+
+                // 3. TRACER luôn theo player hiện tại
                 if (tracers.get() && mc.player != null) {
                     Vec3 eye = mc.player.getEyePosition();
-                    event.renderer.line(eye.x, eye.y, eye.z, x + 8, maxY, z + 8, susColor.get());
+                    event.renderer.line(eye.x, eye.y, eye.z, x + 8, deepMaxY.get(), z + 8, susColor.get());
                 }
             }
         }
@@ -518,8 +610,8 @@ public class SusChunkFinder extends Module {
         if (showDebugChunks.get()) {
             for (ChunkPos cp : debugChunks.keySet()) {
                 int x = cp.x * 16, z = cp.z * 16;
-                int minY = deepMinY.get();
-                int maxY = minY + showChunkHeight.get() * 2;
+                int minY = mc.level != null ? mc.level.getMinY() : -64;
+                int maxY = mc.level != null ? mc.level.getMaxY() : 320;
                 event.renderer.box(x, minY, z, x + 16, maxY, z + 16,
                         debugColor.get(), debugColor.get(), ShapeMode.Lines, fillOpacity.get());
                 if (debugTracers.get() && mc.player != null) {
