@@ -131,6 +131,7 @@ public class SusChunkFinder extends Module {
     private final Set<ChunkPos> alertedChunks = new HashSet<>();
     private final Map<ChunkPos, DebugHit> debugChunks = new HashMap<>();
     private final List<ScanTask> activeTasks = new ArrayList<>();
+    private final Set<String> alertedFeatures = new HashSet<>(); // For per-feature chat feedback
 
     private ClientLevel lastLevel;
     private int lastSettingsHash;
@@ -165,6 +166,7 @@ public class SusChunkFinder extends Module {
         alertedChunks.clear();
         debugChunks.clear();
         activeTasks.clear();
+        alertedFeatures.clear();
         jitterSkipUntilTick = 0;
     }
 
@@ -256,7 +258,7 @@ public class SusChunkFinder extends Module {
         final Map<String, BlockPos> positions = new HashMap<>();
         final Set<String> distinctFeatures = new HashSet<>();
         boolean hasFullBeehive = false;
-        BlockPos fullBeehivePos = null;
+        boolean hasGrownAmethyst = false;
 
         LevelChunk chunk;
         LevelChunkSection[] sections;
@@ -305,42 +307,52 @@ public class SusChunkFinder extends Module {
                         BlockState state = sec.getBlockState(localX, y & 15, localZ);
                         if (!state.isAir()) {
                             BlockPos pos = null;
-                            if (amethyst.get() && isAmethyst(state)) {
+
+                            // AMETHYST: chỉ báo khi có BUD đã phát triển (cluster/medium/large) hoặc bud from budding
+                            if (amethyst.get() && isAmethystGrown(state)) {
                                 pos = new BlockPos(baseX + localX, y, baseZ + localZ);
-                                addCount("amethyst", pos);
+                                hasGrownAmethyst = true;
+                                addCount("amethyst_grown", pos);
+                                notifyFeature("amethyst_grown", pos);
                             }
+
+                            // BEE NEST: chỉ full mật
                             if (beeNest.get() && isBeeNest(state)) {
                                 BlockPos bp = new BlockPos(baseX + localX, y, baseZ + localZ);
-                                // Check FULL mật ong
                                 if (isFullHoney(bp)) {
                                     hasFullBeehive = true;
-                                    if (fullBeehivePos == null) fullBeehivePos = bp.immutable();
                                     addCount("bee_nest_full", bp);
-                                    positions.putIfAbsent("bee_nest_full", bp.immutable());
-                                    distinctFeatures.add("bee_nest_full");
-                                } else {
-                                    addCount("bee_nest", bp);
+                                    notifyFeature("bee_nest_full", bp);
                                 }
                             }
+
                             if (kelp.get() && (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT))) {
                                 if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
                                 addCount("kelp", pos);
+                                notifyFeature("kelp", pos);
                             }
+
                             if (vine.get() && state.is(Blocks.VINE) && !counts.containsKey("vine")) {
                                 int len = scanVineColumn(localX, y, localZ);
                                 if (len >= minVine.get()) {
                                     if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
                                     addCount("vine", pos);
+                                    notifyFeature("vine", pos);
                                 }
                             }
+
                             if (bamboo.get() && state.is(Blocks.BAMBOO)) {
                                 if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
                                 addCount("bamboo", pos);
+                                notifyFeature("bamboo", pos);
                             }
+
                             if (spawner.get() && state.is(Blocks.SPAWNER)) {
                                 if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
                                 addCount("spawner", pos);
+                                notifyFeature("spawner", pos);
                             }
+
                             if (suspiciousTerrain.get() && isSuspiciousTerrain(state)) {
                                 if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
                                 addCount("suspicious_terrain", pos);
@@ -359,16 +371,26 @@ public class SusChunkFinder extends Module {
             }
         }
 
-        // Check block entity beehive có ong + mật ong (honey level == max)
+        // Chat feedback per feature (first time find)
+        void notifyFeature(String feature, BlockPos pos) {
+            if (!chatFeedback.get()) return;
+            String key = feature + "@" + pos.getX() + "," + pos.getY() + "," + pos.getZ();
+            if (alertedFeatures.add(key)) {
+                String label = feature.replace("_grown", "").replace("_full", "")
+                        .replace("_", " ");
+                info(String.format("%s : x%d y%d z%d", label, pos.getX(), pos.getY(), pos.getZ()));
+            }
+        }
+
         boolean isFullHoney(BlockPos pos) {
             if (mc.level == null || chunk == null) return false;
             BlockEntity be = chunk.getBlockEntity(pos);
             if (!(be instanceof BeehiveBlockEntity hive)) return false;
-            // Check honey level qua block state (MAX_HONEY_LEVEL = 5)
-            BlockState st = chunk.getBlockState(new BlockPos(pos.getX() - chunkPos.x * 16, pos.getY(), pos.getZ() - chunkPos.z * 16));
+            int lx = pos.getX() - chunkPos.x * 16;
+            int lz = pos.getZ() - chunkPos.z * 16;
+            BlockState st = chunk.getBlockState(new BlockPos(lx, pos.getY(), lz));
             if (st.hasProperty(BeehiveBlock.HONEY_LEVEL)) {
                 int level = st.getValue(BeehiveBlock.HONEY_LEVEL);
-                // Full mật = honey level max (5)
                 return level >= 5;
             }
             return false;
@@ -397,7 +419,7 @@ public class SusChunkFinder extends Module {
         void finish() {
             double total = 0;
 
-            int amethystCount = counts.getOrDefault("amethyst", 0);
+            int amethystCount = counts.getOrDefault("amethyst_grown", 0);
             int beeFullCount = counts.getOrDefault("bee_nest_full", 0);
             int kelpCount = counts.getOrDefault("kelp", 0);
             int vineCount = counts.getOrDefault("vine", 0);
@@ -405,8 +427,7 @@ public class SusChunkFinder extends Module {
             int spawnerCount = counts.getOrDefault("spawner", 0);
             int susCount = counts.getOrDefault("suspicious_terrain", 0);
 
-            total += amethystCount;
-            // Bee nest full mật: MỖI tổ full → +2.5 điểm, đủ báo ngay
+            total += amethystCount * 1.5;
             if (hasFullBeehive) total += 2.5 * beeFullCount;
             if (kelpCount >= minKelp.get()) total += 2;
             total += vineCount;
@@ -422,8 +443,9 @@ public class SusChunkFinder extends Module {
                 total *= 0.5;
             }
 
-            // FORCE BÁO: amethyst >= 4 HOẶC có tổ ong FULL MẬT
-            boolean forcedSus = amethystCount >= minAmethyst.get() || hasFullBeehive;
+            // FORCE BÁO: amethyst grown HOẶC bee nest full
+            boolean forcedSus = (amethystCount >= minAmethyst.get() && hasGrownAmethyst)
+                    || hasFullBeehive;
             if (forcedSus) total = Math.max(total, sensitivity.get());
 
             scannedChunks.add(chunkPos);
@@ -435,9 +457,7 @@ public class SusChunkFinder extends Module {
 
                 if (chatFeedback.get() && !alertedChunks.contains(chunkPos)) {
                     alertedChunks.add(chunkPos);
-                    String extra = hasFullBeehive ? " [FULL HONEY]" : "";
-                    info(String.format("SusChunkFinder X:%d Y:%d Z:%d (score=%.1f, features=%d)%s",
-                            chunkPos.x * 16, 64, chunkPos.z * 16, total, distinctFeatures.size(), extra));
+                    info(String.format("Chunk sus X:%d Y:64 Z:%d (score=%.1f)", chunkPos.x * 16, chunkPos.z * 16, total));
                 }
                 if (feedbackSound.get() && mc.player != null) {
                     mc.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.5f, 1.5f);
@@ -462,10 +482,10 @@ public class SusChunkFinder extends Module {
     }
 
     // ===== BLOCK CHECKS =====
-    private boolean isAmethyst(BlockState s) {
-        return s.is(Blocks.AMETHYST_BLOCK)
-                || s.is(Blocks.BUDDING_AMETHYST)
-                || s.is(Blocks.SMALL_AMETHYST_BUD)
+    // Amethyst ĐÃ PHÁT TRIỂN: chỉ bud (medium/large) + cluster (đã mọc) + budding_amethyst
+    // KHÔNG tính amethyst_block (block tự nhiên không mọc) hay small_bud (chưa phát triển)
+    private boolean isAmethystGrown(BlockState s) {
+        return s.is(Blocks.BUDDING_AMETHYST)
                 || s.is(Blocks.MEDIUM_AMETHYST_BUD)
                 || s.is(Blocks.LARGE_AMETHYST_BUD)
                 || s.is(Blocks.AMETHYST_CLUSTER);
@@ -533,23 +553,21 @@ public class SusChunkFinder extends Module {
     // ===== RENDER =====
     @EventHandler
     private void onRender(Render3DEvent event) {
-        if (mc.gameRenderer.getMainCamera() == null) return;
+        if (mc.gameRenderer.getMainCamera() == null || mc.level == null) return;
         Vec3 cam = mc.gameRenderer.getMainCamera().position();
         long time = System.currentTimeMillis();
+        int levelMinY = mc.level.getMinY();
+        int levelMaxY = mc.level.getMaxY();
 
         if (showChunk.get()) {
             double maxDist = distance.get() * 16.0;
-            int beamMinY = mc.level != null ? mc.level.getMinY() : -64;
-            int beamMaxY = mc.level != null ? mc.level.getMaxY() : 320;
 
             for (Map.Entry<ChunkPos, Detection> e : cache.entrySet()) {
                 ChunkPos cp = e.getKey();
-                Detection det = e.getValue();
                 int x = cp.x * 16, z = cp.z * 16;
                 double d = Math.sqrt(Math.pow(x + 8 - cam.x, 2) + Math.pow(z + 8 - cam.z, 2));
                 if (d > maxDist) continue;
 
-                // Pulse effect
                 float pulse = 0.75f + 0.25f * (float) Math.sin(time / 400.0 + (x + z) * 0.01);
                 Color col = new Color(
                         (int) (susColor.get().r * pulse),
@@ -558,7 +576,7 @@ public class SusChunkFinder extends Module {
                         susColor.get().a
                 );
 
-                // 1. CỘT TIA SÁNG từ -64 đến 320 (beam)
+                // 1. CỘT TIA SÁNG từ minY đến maxY (beam)
                 if (pillarBeam.get()) {
                     int w = beamWidth.get();
                     double cx = x + 8, cz = z + 8;
@@ -568,29 +586,23 @@ public class SusChunkFinder extends Module {
                     int beamAlpha = (int) (beamCol.a * pulse);
                     Color bc = new Color(beamCol.r, beamCol.g, beamCol.b, beamAlpha);
 
-                    // Outer box (beam body)
+                    // Beam body
                     event.renderer.box(
-                            cx - half, beamMinY, cz - half,
-                            cx + half, beamMaxY, cz + half,
+                            cx - half, levelMinY, cz - half,
+                            cx + half, levelMaxY, cz + half,
                             bc, bc, ShapeMode.Sides, Math.min(120, fillOpacity.get() + 30)
                     );
 
-                    // Inner core (bright)
+                    // Core sáng
                     Color coreCol = new Color(255, 255, 255, (int) (200 * pulse));
                     event.renderer.box(
-                            cx - half * 0.3, beamMinY, cz - half * 0.3,
-                            cx + half * 0.3, beamMaxY, cz + half * 0.3,
+                            cx - half * 0.3, levelMinY, cz - half * 0.3,
+                            cx + half * 0.3, levelMaxY, cz + half * 0.3,
                             coreCol, coreCol, ShapeMode.Lines, 0
                     );
-
-                    // 4 vertical corner lines (glow edges)
-                    event.renderer.line(cx - half, beamMinY, cz - half, cx - half, beamMaxY, cz - half, bc);
-                    event.renderer.line(cx + half, beamMinY, cz - half, cx + half, beamMaxY, cz - half, bc);
-                    event.renderer.line(cx - half, beamMinY, cz + half, cx - half, beamMaxY, cz + half, bc);
-                    event.renderer.line(cx + half, beamMinY, cz + half, cx + half, beamMaxY, cz + half, bc);
                 }
 
-                // 2. NỀN CHUNK (box dạng nền, không phải cột)
+                // 2. NỀN CHUNK dạng phẳng, Both (giống bình thường)
                 int baseY = deepMinY.get();
                 int topY = baseY + 3;
                 event.renderer.box(
@@ -599,7 +611,7 @@ public class SusChunkFinder extends Module {
                         col, col, shapeMode.get(), fillOpacity.get()
                 );
 
-                // 3. TRACER luôn theo player hiện tại
+                // 3. TRACER
                 if (tracers.get() && mc.player != null) {
                     Vec3 eye = mc.player.getEyePosition();
                     event.renderer.line(eye.x, eye.y, eye.z, x + 8, deepMaxY.get(), z + 8, susColor.get());
@@ -610,13 +622,11 @@ public class SusChunkFinder extends Module {
         if (showDebugChunks.get()) {
             for (ChunkPos cp : debugChunks.keySet()) {
                 int x = cp.x * 16, z = cp.z * 16;
-                int minY = mc.level != null ? mc.level.getMinY() : -64;
-                int maxY = mc.level != null ? mc.level.getMaxY() : 320;
-                event.renderer.box(x, minY, z, x + 16, maxY, z + 16,
+                event.renderer.box(x, levelMinY, z, x + 16, levelMaxY, z + 16,
                         debugColor.get(), debugColor.get(), ShapeMode.Lines, fillOpacity.get());
                 if (debugTracers.get() && mc.player != null) {
                     Vec3 eye = mc.player.getEyePosition();
-                    event.renderer.line(eye.x, eye.y, eye.z, x + 8, maxY, z + 8, debugColor.get());
+                    event.renderer.line(eye.x, eye.y, eye.z, x + 8, levelMaxY, z + 8, debugColor.get());
                 }
             }
         }
