@@ -68,9 +68,9 @@ public class SusChunkFinder extends Module {
     private final Setting<Integer> fillOpacity = sgRender.add(new IntSetting.Builder()
             .name("fill-opacity").defaultValue(40).sliderRange(0, 255).build());
     private final Setting<SettingColor> susColor = sgRender.add(new ColorSetting.Builder()
-            .name("sus-color").defaultValue(new SettingColor(255, 64, 220, 255)).build());
+            .name("sus-color").defaultValue(new SettingColor(255, 70, 210, 255)).build());
     private final Setting<SettingColor> beamColor = sgRender.add(new ColorSetting.Builder()
-            .name("beam-color").defaultValue(new SettingColor(255, 120, 255, 200)).build());
+            .name("beam-color").defaultValue(new SettingColor(155, 75, 255, 220)).build());
     private final Setting<SettingColor> debugColor = sgRender.add(new ColorSetting.Builder()
             .name("debug-color").defaultValue(new SettingColor(220, 100, 255, 255)).build());
     private final Setting<Boolean> tracers = sgRender.add(new BoolSetting.Builder()
@@ -614,7 +614,7 @@ public class SusChunkFinder extends Module {
                 // 3. TRACER
                 if (tracers.get() && mc.player != null) {
                     Vec3 eye = mc.player.getEyePosition();
-                    event.renderer.line(eye.x, eye.y, eye.z, x + 8, deepMaxY.get(), z + 8, susColor.get());
+                    event.renderer.line(eye.x, eye.y, eye.z, x + 8, deepMaxY.get(), z + 8, col);
                 }
             }
         }
