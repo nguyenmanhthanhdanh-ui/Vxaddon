@@ -1,4 +1,4 @@
-package com.catdz;
+package com.vxaddon.addon.modules;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.HashMap;
@@ -34,7 +34,7 @@ import net.minecraft.class_2591;
 import net.minecraft.class_2680;
 import net.minecraft.class_5321;
 
-public class I1ili11il extends Module {
+public class SusChunkFinder extends Module {
    private static final int lillIIliil;
    private static final int IiI1li1IIl;
    private static final Predicate<class_2680> IlIIiiliI1iI;
@@ -87,7 +87,7 @@ public class I1ili11il extends Module {
    // $FF: synthetic field
    private static int illiIi1IIIIi1l;
 
-   public I1ili11il() {
+   public SusChunkFinder() {
       switch ((int)System.nanoTime() & 1) {
          case 0:
          default:
@@ -102,7 +102,7 @@ public class I1ili11il extends Module {
             }
       }
 
-      Category var10001 = CatdzAddon.I1lIlIllIil11i;
+      Category var10001 = VxAddon.CATEGORY;
       String var10002 = (1253144564 ^ IIII1iIllI).Ilil1iiliI1I<invokedynamic>(1253144564 ^ IIII1iIllI, -1253131524 ^ IIII1iIllI);
       int var10003 = 1253144547 ^ IIII1iIllI;
       super(var10001, var10002, var10003.Ilil1iiliI1I<invokedynamic>(var10003, -1253122177 ^ IIII1iIllI));
@@ -342,7 +342,7 @@ public class I1ili11il extends Module {
             }
       }
 
-      return (Long2ObjectOpenHashMap)this.liiIlilIlIlIi.computeIfAbsent(var1, I1ili11il::ll1lililiI);
+      return (Long2ObjectOpenHashMap)this.liiIlilIlIlIi.computeIfAbsent(var1, SusChunkFinder::ll1lililiI);
    }
 
    private Long2ObjectOpenHashMap<lII1lIl11> II1lliiiii() {
@@ -954,7 +954,7 @@ public class I1ili11il extends Module {
                                     var45 = 4041446098694637766L ^ var0;
                                     var10001 = -1;
                                     I1IlII1l1lIilI = var45;
-                                    IlIIiiliI1iI = I1ili11il::l1IIliIIl1l;
+                                    IlIIiiliI1iI = SusChunkFinder::l1IIliIIl1l;
                                     return;
                                  }
                                  break;
