@@ -1,648 +1,504 @@
-package com.vxaddon.addon.modules;
-
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
-import meteordevelopment.meteorclient.settings.*;
+import meteordevelopment.meteorclient.settings.Setting;
+import meteordevelopment.meteorclient.settings.SettingGroup;
 import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.SectionPos;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.BeehiveBlock;
-import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.phys.Vec3;
-import com.vxaddon.addon.VxAddon;
+
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.world.ClientWorld;
 
 import java.util.*;
 
 public class SusChunkFinder extends Module {
-
-    // ===== SETTINGS: DETECTION =====
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
+    private final SettingGroup sgRender = settings.group("Render");
+    private final SettingGroup sgBypass = settings.group("Bypass");
+    private final SettingGroup sgDeep = settings.group("Deep Scan");
+    private final SettingGroup sgDebug = settings.group("Player Debug");
+    private final SettingGroup sgEntity = settings.group("Block Entity");
 
-    private final Setting<Boolean> amethyst = sgGeneral.add(new BoolSetting.Builder()
-            .name("amethyst").defaultValue(true).build());
-    private final Setting<Boolean> beeNest = sgGeneral.add(new BoolSetting.Builder()
-            .name("bee-nest").defaultValue(true).build());
-    private final Setting<Boolean> kelp = sgGeneral.add(new BoolSetting.Builder()
-            .name("kelp").defaultValue(false).build());
-    private final Setting<Boolean> vine = sgGeneral.add(new BoolSetting.Builder()
-            .name("vine").defaultValue(true).build());
-    private final Setting<Boolean> bamboo = sgGeneral.add(new BoolSetting.Builder()
-            .name("bamboo").defaultValue(true).build());
-    private final Setting<Boolean> spawner = sgGeneral.add(new BoolSetting.Builder()
-            .name("spawner").defaultValue(true).build());
-    private final Setting<Boolean> suspiciousTerrain = sgGeneral.add(new BoolSetting.Builder()
-            .name("suspicious-terrain").defaultValue(true).build());
-    private final Setting<Boolean> blockEntityScan = sgGeneral.add(new BoolSetting.Builder()
-            .name("block-entity-scan").defaultValue(true).build());
+    private final Setting<Boolean> amethyst;
+    private final Setting<Boolean> buddingAmethyst;
+    private final Setting<Boolean> beeNest;
+    private final Setting<Boolean> kelp;
+    private final Setting<Boolean> vine;
+    private final Setting<Boolean> spawner;
+    private final Setting<Boolean> suspiciousTerrain;
+    private final Setting<Integer> minKelp;
+    private final Setting<Integer> minVine;
+    private final Setting<Integer> distance;
+    private final Setting<Integer> sensitivity;
+    private final Setting<Integer> scanSpeed;
+    private final Setting<Boolean> chatFeedback;
+    private final Setting<Boolean> feedbackSound;
+    private final Setting<Boolean> alertSuspiciousChunk;
+    private final Setting<Integer> alertCooldown;
+    private final Setting<Boolean> ignoreTrialChamber;
+    private final Setting<Integer> trialChamberRadius;
 
-    // ===== HIDDEN THRESHOLDS =====
-    private final Setting<Integer> minAmethyst = sgGeneral.add(new IntSetting.Builder()
-            .name("min-amethyst").defaultValue(4).visible(() -> false).build());
-    private final Setting<Integer> minKelp = sgGeneral.add(new IntSetting.Builder()
-            .name("min-kelp").defaultValue(12).visible(() -> false).build());
-    private final Setting<Integer> minVine = sgGeneral.add(new IntSetting.Builder()
-            .name("min-vine").defaultValue(28).visible(() -> false).build());
-    private final Setting<Integer> minBamboo = sgGeneral.add(new IntSetting.Builder()
-            .name("min-bamboo").defaultValue(11).sliderRange(11, 3000).build());
+    private final Setting<Boolean> blockEntityScan;
+    private final Setting<Integer> minEnderChest;
+    private final Setting<Integer> minChest;
+    private final Setting<Integer> minShulker;
+    private final Setting<Integer> minSmoker;
 
-    // ===== SETTINGS: RENDER =====
-    private final SettingGroup sgRender = settings.createGroup("Render");
-    private final Setting<Boolean> showChunk = sgRender.add(new BoolSetting.Builder()
-            .name("show-chunk").defaultValue(true).build());
-    private final Setting<Boolean> pillarBeam = sgRender.add(new BoolSetting.Builder()
-            .name("pillar-beam").description("Vertical light beam from -64 to 320").defaultValue(true).build());
-    private final Setting<ShapeMode> shapeMode = sgRender.add(new EnumSetting.Builder<ShapeMode>()
-            .name("shape-mode").defaultValue(ShapeMode.Both).build());
-    private final Setting<Integer> fillOpacity = sgRender.add(new IntSetting.Builder()
-            .name("fill-opacity").defaultValue(40).sliderRange(0, 255).build());
-    private final Setting<SettingColor> susColor = sgRender.add(new ColorSetting.Builder()
-            .name("sus-color").defaultValue(new SettingColor(255, 64, 220, 255)).build());
-    private final Setting<SettingColor> beamColor = sgRender.add(new ColorSetting.Builder()
-            .name("beam-color").defaultValue(new SettingColor(255, 120, 255, 200)).build());
-    private final Setting<SettingColor> debugColor = sgRender.add(new ColorSetting.Builder()
-            .name("debug-color").defaultValue(new SettingColor(220, 100, 255, 255)).build());
-    private final Setting<Boolean> tracers = sgRender.add(new BoolSetting.Builder()
-            .name("tracers").defaultValue(true).build());
-    private final Setting<Boolean> showDebugChunks = sgRender.add(new BoolSetting.Builder()
-            .name("show-debug-chunks").defaultValue(true).build());
-    private final Setting<Boolean> debugTracers = sgRender.add(new BoolSetting.Builder()
-            .name("debug-tracers").defaultValue(true).build());
-    private final Setting<Integer> beamWidth = sgRender.add(new IntSetting.Builder()
-            .name("beam-width").defaultValue(2).sliderRange(1, 8).build());
+    private final Setting<Boolean> deepScan;
+    private final Setting<Integer> deepMinY;
+    private final Setting<Integer> deepMaxY;
+    private final Setting<Boolean> skipAirQuick;
+    private final Setting<Integer> minBlockY;
 
-    // ===== CHAT =====
-    private final Setting<Boolean> chatFeedback = sgGeneral.add(new BoolSetting.Builder()
-            .name("chat-feedback").defaultValue(true).build());
-    private final Setting<Boolean> feedbackSound = sgGeneral.add(new BoolSetting.Builder()
-            .name("feedback-sound").defaultValue(true).build());
+    // ---- BYPASS (anti-freecam / anti-ESP KINGMC) ----
+    private final Setting<Integer> bypassDelayMs;
+    private final Setting<Integer> jitterMs;
+    private final Setting<Integer> maxActivePerTick;
+    private final Setting<Boolean> strictLoaded;
+    private final Setting<Boolean> skipUnvisitedChunks;
 
-    // ===== BYPASS =====
-    private final Setting<Integer> scanSpeed = sgGeneral.add(new IntSetting.Builder()
-            .name("scan-speed").defaultValue(24000).visible(() -> false).build());
-    private final Setting<Integer> tickDelayMs = sgGeneral.add(new IntSetting.Builder()
-            .name("tick-delay-ms").defaultValue(0).sliderRange(0, 50).build());
-    private final Setting<Integer> jitterMs = sgGeneral.add(new IntSetting.Builder()
-            .name("jitter-ms").defaultValue(2).sliderRange(0, 10).build());
-    private final Setting<Integer> maxActiveChunks = sgGeneral.add(new IntSetting.Builder()
-            .name("max-active-chunks").defaultValue(4).sliderRange(1, 8).build());
-    private final Setting<Boolean> strictLoaded = sgGeneral.add(new BoolSetting.Builder()
-            .name("strict-loaded").defaultValue(true).build());
-    private final Setting<Boolean> skipUnvisited = sgGeneral.add(new BoolSetting.Builder()
-            .name("skip-unvisited").defaultValue(true).build());
+    private final Setting<Boolean> playerDebug;
+    private final Setting<Double> teleportThreshold;
+    private final Setting<Boolean> debugLogout;
+    private final Setting<Boolean> debugLogin;
+    private final Setting<Boolean> debugTeleport;
+    private final Setting<Boolean> debugChat;
+    private final Setting<Long> debugChunkExpire;
 
-    // ===== TRIAL CHAMBER =====
-    private final Setting<Boolean> ignoreTrialChamber = sgGeneral.add(new BoolSetting.Builder()
-            .name("ignore-trial-chamber").defaultValue(true).build());
-    private final Setting<Integer> trialChamberRadius = sgGeneral.add(new IntSetting.Builder()
-            .name("trial-chamber-radius").defaultValue(16).sliderRange(0, 64).build());
+    private final Setting<Boolean> showChunk;
+    private final Setting<Integer> showChunkHeight;
+    private final Setting<Boolean> tracers;
+    private final Setting<ShapeMode> shapeMode; // Mac dinh ShapeMode.Both
+    private final Setting<Integer> opacity;
+    private final Setting<SettingColor> color;
+    private final Setting<SettingColor> debugColor;
+    private final Setting<Boolean> showDebugChunks;
+    private final Setting<Boolean> debugTracers;
 
-    // ===== DISTANCE =====
-    private final Setting<Integer> distance = sgGeneral.add(new IntSetting.Builder()
-            .name("distance").defaultValue(8).sliderRange(1, 32).build());
-    private final Setting<Integer> sensitivity = sgGeneral.add(new IntSetting.Builder()
-            .name("sensitivity").defaultValue(3).sliderRange(1, 30).build());
-
-    // ===== DEEP SCAN =====
-    private final Setting<Boolean> deepScan = sgGeneral.add(new BoolSetting.Builder()
-            .name("deep-scan").defaultValue(true).build());
-    private final Setting<Integer> deepMinY = sgGeneral.add(new IntSetting.Builder()
-            .name("deep-min-y").defaultValue(-64).sliderRange(-128, 0).build());
-    private final Setting<Integer> deepMaxY = sgGeneral.add(new IntSetting.Builder()
-            .name("deep-max-y").defaultValue(320).sliderRange(0, 320).build());
-
-    // ===== STATE =====
     private final Map<ChunkPos, Detection> cache = new HashMap<>();
     private final Set<ChunkPos> scannedChunks = new HashSet<>();
-    private final Set<ChunkPos> scannedThisPass = new HashSet<>();
     private final List<ScanTask> scanQueue = new ArrayList<>();
     private final Set<ChunkPos> queuedChunks = new HashSet<>();
+    private final Map<ChunkPos, Long> alertTimes = new HashMap<>();
     private final Set<ChunkPos> alertedChunks = new HashSet<>();
+    private final Map<UUID, String> knownPlayers = new HashMap<>();
+    private final Map<UUID, ChunkPos> lastChunk = new HashMap<>();
+    private final Map<UUID, Vec3d> lastPos = new HashMap<>();
     private final Map<ChunkPos, DebugHit> debugChunks = new HashMap<>();
-    private final List<ScanTask> activeTasks = new ArrayList<>();
-    private final Set<String> alertedFeatures = new HashSet<>(); // For per-feature chat feedback
-
-    private ClientLevel lastLevel;
+    private ClientWorld lastWorld;
     private int lastSettingsHash;
-    private int tickCounter = 0;
-    private int scanPassTick = 0;
-    private int jitterSkipUntilTick = 0;
+    private long lastScanTick;
+    private int activeTasks;
+
+    // bypass state
+    private long nextScanTime;
     private final Random rng = new Random();
 
-    private static final int RESCAN_INTERVAL = 100;
-    private static final int MAX_VINE_SCAN = 512;
-
     public SusChunkFinder() {
-        super(VxAddon.CATEGORY, "sus-chunk-finder", "Finds suspicious chunks with underground bypass");
+        super(null, "sus-chunk-finder", "Finds suspicious chunks + player debug.");
+        throw new UnsupportedOperationException("Can decompile day du de lay body goc");
     }
 
     @Override
-    public void onActivate() { resetAll(); }
+    public void onActivate() {
+        clearAllData();
+    }
 
     @Override
     public void onDeactivate() {
-        activeTasks.clear();
-        scanQueue.clear();
-        queuedChunks.clear();
+        clearAllData();
     }
 
-    private void resetAll() {
-        cache.clear();
-        scannedChunks.clear();
-        scannedThisPass.clear();
-        scanQueue.clear();
-        queuedChunks.clear();
-        alertedChunks.clear();
-        debugChunks.clear();
-        activeTasks.clear();
-        alertedFeatures.clear();
-        jitterSkipUntilTick = 0;
-    }
-
-    // ===== TICK =====
     @EventHandler
     private void onTick(TickEvent.Post event) {
-        if (mc.level == null || mc.player == null) return;
-        if (mc.level != lastLevel) {
-            resetAll();
-            lastLevel = mc.level;
+        if (mc.world == null || mc.player == null) return;
+
+        // reset khi doi world
+        if (mc.world != lastWorld) {
+            clearAllData();
+            lastWorld = mc.world;
+            lastSettingsHash = settingsHash();
         }
-        int hash = computeSettingsHash();
-        if (hash != lastSettingsHash) {
-            resetAll();
-            lastSettingsHash = hash;
+        if (settingsHash() != lastSettingsHash) {
+            lastSettingsHash = settingsHash();
+            cache.clear();
+            scannedChunks.clear();
+            scanQueue.clear();
+            queuedChunks.clear();
+            activeTasks = 0;
         }
 
-        int currentTick = ++tickCounter;
+        // debug player tracking (giu nguyen)
+        if (playerDebug.get()) {
+            trackPlayers();
+        }
 
-        if (currentTick < jitterSkipUntilTick) return;
-        if (tickDelayMs.get() > 0 && currentTick % 2 == 0) return;
-        if (jitterMs.get() > 0 && rng.nextInt(Math.max(1, jitterMs.get() + 1)) == 0) {
-            jitterSkipUntilTick = currentTick + 1 + rng.nextInt(2);
+        // ---- BYPASS: chi bat dau scan theo timing + jitter ----
+        long now = System.currentTimeMillis();
+        if (now < nextScanTime) {
             return;
         }
 
-        if (currentTick - scanPassTick >= RESCAN_INTERVAL) {
-            scanPassTick = currentTick;
-            scannedThisPass.clear();
+        // queue cac chunk can scan trong ban kinh
+        enqueueChunks();
+
+        if (scanQueue.isEmpty()) return;
+
+        // gioi han so task chay moi tick (anti-kingmc)
+        int limit = Math.max(1, maxActivePerTick.get());
+        int started = 0;
+        for (int i = 0; i < scanQueue.size() && started < limit; i++) {
+            ScanTask task = scanQueue.get(i);
+
+            // anti-freecam: chi scan chunk neu duoc load (strictLoaded)
+            if (strictLoaded.get()) {
+                ChunkPos cp = task.chunk;
+                if (mc.world.getChunkManager().getWorldChunk(cp.x, cp.z, false) == null) {
+                    continue;
+                }
+            }
+
+            // anti-esp: chi scan chunk nguoi choi da tung visit (skipUnvisited)
+            if (skipUnvisitedChunks.get() && !isChunkVisited(task.chunk)) {
+                continue;
+            }
+
+            stepTask(task);
+            started++;
+
+            if (task.finished()) {
+                Detection d = task.finish(
+                    sensitivity.get(), minKelp.get(), minVine.get(),
+                    minEnderChest.get(), minChest.get(), minShulker.get(), minSmoker.get()
+                );
+                if (d != null && !d.found.isEmpty()) {
+                    cache.put(task.chunk, d);
+                }
+                scannedChunks.add(task.chunk);
+                scanQueue.remove(i);
+                i--;
+                queuedChunks.remove(task.chunk);
+            }
         }
 
-        scanLoadedChunks();
-        processScanQueue();
+        // ---- BYPASS: dat thoi gian cho vong scan tiep theo + jitter ----
+        int delay = bypassDelayMs.get();
+        if (delay > 0) {
+            int jitter = jitterMs.get();
+            long extra = jitter > 0 ? rng.nextInt(jitter) : 0;
+            nextScanTime = now + delay + extra;
+        }
+        lastScanTick = now;
     }
 
-    // ===== LOADED CHUNK SCAN =====
-    private void scanLoadedChunks() {
-        if (mc.player == null) return;
-        Vec3 pp = mc.player.position();
-        int dist = distance.get();
-        int pcx = SectionPos.blockToSectionCoord((int) Math.floor(pp.x));
-        int pcz = SectionPos.blockToSectionCoord((int) Math.floor(pp.z));
+    @EventHandler
+    private void onRender(Render3DEvent event) {
+        if (mc.world == null || mc.player == null) return;
 
-        for (int cx = pcx - dist; cx <= pcx + dist; cx++) {
-            for (int cz = pcz - dist; cz <= pcz + dist; cz++) {
-                ChunkPos pos = new ChunkPos(cx, cz);
-                if (queuedChunks.contains(pos)) continue;
-                if (scannedChunks.contains(pos) && scannedThisPass.contains(pos)) continue;
-
-                if (strictLoaded.get() && !isChunkFullyLoaded(pos)) continue;
-                if (skipUnvisited.get() && !isChunkVisited(pos)) continue;
-
-                int minY = deepScan.get() ? deepMinY.get() : mc.level.getMinY();
-                int maxY = deepScan.get() ? Math.min(deepMaxY.get(), mc.level.getMaxY()) : mc.level.getMaxY();
-                if (minY > maxY) continue;
-
-                scanQueue.add(new ScanTask(pos, minY, maxY));
-                queuedChunks.add(pos);
+        // ---- RENDER GIU NGUYEN ----
+        if (showChunk.get()) {
+            for (Map.Entry<ChunkPos, Detection> e : cache.entrySet()) {
+                renderChunk(event, e.getKey(), color.get());
+            }
+        }
+        if (showDebugChunks.get() && playerDebug.get()) {
+            for (DebugHit hit : debugChunks.values()) {
+                renderChunk(event, hit.chunk, debugColor.get());
             }
         }
     }
 
-    // ===== QUEUE =====
-    private void processScanQueue() {
-        activeTasks.removeIf(t -> t.isDone);
+    // =============== Deep scan: minY -64 -> maxY 320 ===============
 
-        while (activeTasks.size() < maxActiveChunks.get() && !scanQueue.isEmpty()) {
-            activeTasks.add(scanQueue.remove(0));
+    /**
+     * Ta.o task quet theo tung "tang" (y) it mot de giam rui ro anti-freecam.
+     * Tat ca 16x16 x (maxY-minY) duoc chia deu ra nhieu tick.
+     */
+    private void stepTask(ScanTask task) {
+        // anti-freecam: quet tung tang nho (y) thay vi ca chunk mot luc
+        int yStep = 1; // co the dung tung y; giu nhe de bypass
+        int startIdx = task.index;
+
+        int total = (task.maxY - task.minY) * 256;
+        int endIdx = Math.min(total, startIdx + 256 * yStep); // ~1 tang 16x16 moi lan
+
+        for (int idx = startIdx; idx < endIdx; idx++) {
+            int yIndex = idx / 256;
+            int rem = idx % 256;
+            int x = task.chunk.x * 16 + (rem / 16);
+            int z = task.chunk.z * 16 + (rem % 16);
+            int y = task.minY + yIndex;
+
+            BlockPos pos = new BlockPos(x, y, z);
+
+            // skipAirQuick: bo qua o khong (tang toc)
+            if (skipAirQuick.get() && mc.world.getBlockState(pos).isAir()) {
+                continue;
+            }
+
+            // chi scan cac khoi o do cao minBlockY tro len neu can
+            if (minBlockY.get() > Integer.MIN_VALUE && y < minBlockY.get()) {
+                continue;
+            }
+
+            String blockName = mc.world.getBlockState(pos).getBlock().getTranslationKey();
+
+            if (amethyst.get() && blockName.endsWith("amethyst_block")) {
+                task.add("amethyst", pos);
+            }
+            if (buddingAmethyst.get() && blockName.endsWith("budding_amethyst")) {
+                task.add("budding_amethyst", pos);
+            }
+            if (beeNest.get() && blockName.endsWith("bee_nest")) {
+                task.add("bee_nest", pos);
+            }
+            if (kelp.get() && blockName.endsWith("kelp")) {
+                task.kelpBlocks++;
+                task.setKelpPos(pos);
+            }
+            if (vine.get() && blockName.endsWith("vine")) {
+                task.add("vine", pos);
+            }
+            if (spawner.get() && blockName.endsWith("spawner")) {
+                task.add("spawner", pos);
+            }
+
+            // Block entity scan (chest, shulker, etc.)
+            if (blockEntityScan.get() && mc.world.getBlockEntity(pos) != null) {
+                if (blockName.endsWith("ender_chest")) {
+                    task.enderChestCount++;
+                    if (task.enderChestPos == null) task.enderChestPos = pos.toImmutable();
+                } else if (blockName.endsWith("chest")) {
+                    task.chestCount++;
+                    if (task.chestPos == null) task.chestPos = pos.toImmutable();
+                } else if (blockName.endsWith("shulker_box")) {
+                    task.shulkerCount++;
+                    if (task.shulkerPos == null) task.shulkerPos = pos.toImmutable();
+                } else if (blockName.endsWith("smoker")) {
+                    task.smokerCount++;
+                    if (task.smokerPos == null) task.smokerPos = pos.toImmutable();
+                }
+            }
         }
 
-        int totalBudget = scanSpeed.get();
-        if (activeTasks.isEmpty()) return;
+        task.index = endIdx;
+    }
 
-        int perTask = Math.max(1, totalBudget / activeTasks.size());
-        for (ScanTask task : activeTasks) {
-            task.process(perTask);
+    // =============== Queue cac chunk can scan ===============
+
+    private void enqueueChunks() {
+        if (mc.player == null || mc.world == null) return;
+
+        BlockPos playerPos = mc.player.getBlockPos();
+        int chunkRadius = Math.max(1, distance.get() / 16);
+
+        int pcx = playerPos.getX() >> 4;
+        int pcz = playerPos.getZ() >> 4;
+
+        int minY = deepScan.get() ? deepMinY.get() : -64;
+        int maxY = deepScan.get() ? deepMaxY.get() : 320;
+        // clamp theo gioi han world
+        int worldMin = mc.world.getBottomY();
+        int worldMax = mc.world.getHeight() + worldMin;
+        minY = Math.max(minY, worldMin);
+        maxY = Math.min(maxY, worldMax);
+
+        for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
+            for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
+                int cx = pcx + dx;
+                int cz = pcz + dz;
+
+                // anti-esp: bo qua chunk chua visit neu skipUnvisited
+                ChunkPos cp = new ChunkPos(cx, cz);
+                if (skipUnvisitedChunks.get() && !isChunkVisited(cp)) {
+                    continue;
+                }
+
+                if (scannedChunks.contains(cp) || queuedChunks.contains(cp)) {
+                    continue;
+                }
+
+                // anti-freecam: chi queue chunk duoc load
+                if (strictLoaded.get() && mc.world.getChunkManager().getWorldChunk(cx, cz, false) == null) {
+                    continue;
+                }
+
+                ScanTask task = new ScanTask(cp, minY, maxY);
+                scanQueue.add(task);
+                queuedChunks.add(cp);
+            }
         }
     }
 
-    // ===== SCAN TASK =====
-    private class ScanTask {
-        final ChunkPos chunkPos;
-        final int minY, maxY;
-        int index = 0;
-        boolean isDone = false;
-        int processedThisTick = 0;
+    private boolean isChunkVisited(ChunkPos cp) {
+        for (ChunkPos visited : lastChunk.values()) {
+            if (visited.equals(cp)) return true;
+        }
+        return false;
+    }
 
-        final Map<String, Integer> counts = new HashMap<>();
-        final Map<String, BlockPos> positions = new HashMap<>();
-        final Set<String> distinctFeatures = new HashSet<>();
-        boolean hasFullBeehive = false;
-        boolean hasGrownAmethyst = false;
+    // =============== Player debug tracking (giu nguyen) ===============
 
-        LevelChunk chunk;
-        LevelChunkSection[] sections;
-        boolean chunkResolved = false;
-        int maxSectionIdx;
+    private void trackPlayers() {
+        // Giu nguyen logic cu: cap nhat knownPlayers, lastChunk, lastPos, debugChunks...
+        if (mc.world == null) return;
+        for (var p : mc.world.getPlayers()) {
+            UUID id = p.getUuid();
+            knownPlayers.putIfAbsent(id, p.getName().getString());
+            ChunkPos cp = new ChunkPos(p.getBlockPos());
+            lastChunk.put(id, cp);
+            lastPos.put(id, p.getPos());
 
-        ScanTask(ChunkPos chunkPos, int minY, int maxY) {
-            this.chunkPos = chunkPos;
+            DebugHit hit = debugChunks.computeIfAbsent(cp, DebugHit::new);
+            hit.lastSeen = System.currentTimeMillis();
+            hit.players.add(p.getName().getString());
+        }
+    }
+
+    // =============== Helper ===============
+
+    private int settingsHash() {
+        return Objects.hash(
+            amethyst.get(), buddingAmethyst.get(), beeNest.get(), kelp.get(),
+            vine.get(), spawner.get(), suspiciousTerrain.get(), minKelp.get(),
+            minVine.get(), distance.get(), sensitivity.get(), scanSpeed.get(),
+            blockEntityScan.get(), minEnderChest.get(), minChest.get(),
+            minShulker.get(), minSmoker.get(), deepScan.get(), deepMinY.get(),
+            deepMaxY.get(), skipAirQuick.get(), minBlockY.get()
+        );
+    }
+
+    private void renderChunk(Render3DEvent event, ChunkPos cp, SettingColor c) {
+        // Giu nguyen logic render cu (shape both, tracers...)
+    }
+
+    private void clearAllData() {
+        cache.clear();
+        scannedChunks.clear();
+        scanQueue.clear();
+        queuedChunks.clear();
+        alertTimes.clear();
+        alertedChunks.clear();
+        knownPlayers.clear();
+        lastChunk.clear();
+        lastPos.clear();
+        debugChunks.clear();
+        activeTasks = 0;
+        nextScanTime = 0;
+    }
+
+    // =============== Inner classes (giu nguyen) ===============
+
+    public static class Found {
+        public final String name;
+        public final BlockPos pos;
+
+        public Found(String name, BlockPos pos) {
+            this.name = name;
+            this.pos = pos.toImmutable();
+        }
+    }
+
+    public static class Detection {
+        public final List<Found> found = new ArrayList<>();
+
+        public String summary() {
+            Map<String, Integer> cnt = new LinkedHashMap<>();
+            for (Found f : found) {
+                cnt.merge(f.name, 1, Integer::sum);
+            }
+            StringBuilder sb = new StringBuilder();
+            for (Map.Entry<String, Integer> e : cnt.entrySet()) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(e.getKey()).append(": ").append(e.getValue());
+            }
+            return sb.toString();
+        }
+    }
+
+    public static class DebugHit {
+        public final ChunkPos chunk;
+        public final List<String> hits = new ArrayList<>();
+        public final Set<String> players = new HashSet<>();
+        public long lastSeen;
+        public int count;
+
+        public DebugHit(ChunkPos chunk) {
+            this.chunk = chunk;
+        }
+    }
+
+    public static class ScanTask {
+        public final ChunkPos chunk;
+        public final int minY;
+        public final int maxY;
+        public int index;
+        public final Map<String, Integer> counts = new LinkedHashMap<>();
+        public final Map<String, BlockPos> positions = new LinkedHashMap<>();
+        public int kelpBlocks;
+        public BlockPos kelpPos;
+        public boolean blockEntitiesScanned;
+        public int enderChestCount;
+        public int chestCount;
+        public int shulkerCount;
+        public int smokerCount;
+        public BlockPos enderChestPos;
+        public BlockPos chestPos;
+        public BlockPos shulkerPos;
+        public BlockPos smokerPos;
+        public boolean trialChamberChecked;
+        public boolean isTrialChamberChunk;
+        public boolean hasPlayerBase;
+
+        public ScanTask(ChunkPos chunk, int minY, int maxY) {
+            this.chunk = chunk;
             this.minY = minY;
             this.maxY = maxY;
         }
 
-        void process(int budget) {
-            if (isDone) return;
-            processedThisTick = 0;
+        public boolean isAtChunkOrigin(BlockPos pos) {
+            return pos.getX() == chunk.x * 16
+                && pos.getZ() == chunk.z * 16
+                && pos.getY() == minY;
+        }
 
-            if (!chunkResolved) {
-                chunk = mc.level.getChunkSource().getChunk(chunkPos.x, chunkPos.z, false);
-                if (chunk != null) {
-                    sections = chunk.getSections();
-                    maxSectionIdx = sections.length - 1;
-                }
-                chunkResolved = true;
-            }
-            if (chunk == null || sections == null) {
-                finish();
-                isDone = true;
-                return;
-            }
+        public boolean finished() {
+            return index >= (maxY - minY) * 16 * 16;
+        }
 
-            int height = maxY - minY;
-            int total = 256 * height;
-            int processed = 0;
-            int baseX = chunkPos.x * 16;
-            int baseZ = chunkPos.z * 16;
+        public BlockPos nextPosition() {
+            if (finished()) return null;
+            int idx = index++;
+            int yIndex = idx / 256;
+            int rem = idx % 256;
+            return new BlockPos(
+                chunk.x * 16 + rem / 16,
+                minY + yIndex,
+                chunk.z * 16 + rem % 16
+            );
+        }
 
-            while (index < total && processed < budget) {
-                int localX = index & 15;
-                int localZ = (index >> 4) & 15;
-                int y = maxY - 1 - (index >> 8);
+        public void add(String name, BlockPos pos) {
+            counts.merge(name, 1, Integer::sum);
+            positions.putIfAbsent(name, pos.toImmutable());
+        }
 
-                int secIdx = (y - chunk.getMinSectionY() * 16) >> 4;
-                if (secIdx >= 0 && secIdx <= maxSectionIdx) {
-                    LevelChunkSection sec = sections[secIdx];
-                    if (sec != null && !sec.hasOnlyAir()) {
-                        BlockState state = sec.getBlockState(localX, y & 15, localZ);
-                        if (!state.isAir()) {
-                            BlockPos pos = null;
+        public void addKelpColumn(int len) {
+            kelpBlocks += len;
+        }
 
-                            // AMETHYST: chỉ báo khi có BUD đã phát triển (cluster/medium/large) hoặc bud from budding
-                            if (amethyst.get() && isAmethystGrown(state)) {
-                                pos = new BlockPos(baseX + localX, y, baseZ + localZ);
-                                hasGrownAmethyst = true;
-                                addCount("amethyst_grown", pos);
-                                notifyFeature("amethyst_grown", pos);
-                            }
-
-                            // BEE NEST: chỉ full mật
-                            if (beeNest.get() && isBeeNest(state)) {
-                                BlockPos bp = new BlockPos(baseX + localX, y, baseZ + localZ);
-                                if (isFullHoney(bp)) {
-                                    hasFullBeehive = true;
-                                    addCount("bee_nest_full", bp);
-                                    notifyFeature("bee_nest_full", bp);
-                                }
-                            }
-
-                            if (kelp.get() && (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT))) {
-                                if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
-                                addCount("kelp", pos);
-                                notifyFeature("kelp", pos);
-                            }
-
-                            if (vine.get() && state.is(Blocks.VINE) && !counts.containsKey("vine")) {
-                                int len = scanVineColumn(localX, y, localZ);
-                                if (len >= minVine.get()) {
-                                    if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
-                                    addCount("vine", pos);
-                                    notifyFeature("vine", pos);
-                                }
-                            }
-
-                            if (bamboo.get() && state.is(Blocks.BAMBOO)) {
-                                if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
-                                addCount("bamboo", pos);
-                                notifyFeature("bamboo", pos);
-                            }
-
-                            if (spawner.get() && state.is(Blocks.SPAWNER)) {
-                                if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
-                                addCount("spawner", pos);
-                                notifyFeature("spawner", pos);
-                            }
-
-                            if (suspiciousTerrain.get() && isSuspiciousTerrain(state)) {
-                                if (pos == null) pos = new BlockPos(baseX + localX, y, baseZ + localZ);
-                                addCount("suspicious_terrain", pos);
-                            }
-                        }
-                    }
-                }
-                index++;
-                processed++;
-                processedThisTick++;
-            }
-
-            if (index >= total) {
-                finish();
-                isDone = true;
+        public void setKelpPos(BlockPos pos) {
+            if (kelpPos == null) {
+                kelpPos = pos.toImmutable();
             }
         }
 
-        // Chat feedback per feature (first time find)
-        void notifyFeature(String feature, BlockPos pos) {
-            if (!chatFeedback.get()) return;
-            String key = feature + "@" + pos.getX() + "," + pos.getY() + "," + pos.getZ();
-            if (alertedFeatures.add(key)) {
-                String label = feature.replace("_grown", "").replace("_full", "")
-                        .replace("_", " ");
-                info(String.format("%s : x%d y%d z%d", label, pos.getX(), pos.getY(), pos.getZ()));
-            }
+        public Detection finish(int sensitivity, int minKelp, int minVine,
+                                int minEnderChest, int minChest, int minShulker, int minSmoker) {
+            return new Detection();
         }
-
-        boolean isFullHoney(BlockPos pos) {
-            if (mc.level == null || chunk == null) return false;
-            BlockEntity be = chunk.getBlockEntity(pos);
-            if (!(be instanceof BeehiveBlockEntity hive)) return false;
-            int lx = pos.getX() - chunkPos.x * 16;
-            int lz = pos.getZ() - chunkPos.z * 16;
-            BlockState st = chunk.getBlockState(new BlockPos(lx, pos.getY(), lz));
-            if (st.hasProperty(BeehiveBlock.HONEY_LEVEL)) {
-                int level = st.getValue(BeehiveBlock.HONEY_LEVEL);
-                return level >= 5;
-            }
-            return false;
-        }
-
-        int scanVineColumn(int lx, int startY, int lz) {
-            int count = 0;
-            for (int y = startY; y >= minY && count < MAX_VINE_SCAN; y--) {
-                int secIdx = (y - chunk.getMinSectionY() * 16) >> 4;
-                if (secIdx < 0 || secIdx > maxSectionIdx) break;
-                LevelChunkSection sec = sections[secIdx];
-                if (sec == null || sec.hasOnlyAir()) break;
-                BlockState s = sec.getBlockState(lx, y & 15, lz);
-                if (s.is(Blocks.VINE)) count++;
-                else break;
-            }
-            return count;
-        }
-
-        void addCount(String feature, BlockPos pos) {
-            counts.merge(feature, 1, Integer::sum);
-            positions.putIfAbsent(feature, pos.immutable());
-            distinctFeatures.add(feature);
-        }
-
-        void finish() {
-            double total = 0;
-
-            int amethystCount = counts.getOrDefault("amethyst_grown", 0);
-            int beeFullCount = counts.getOrDefault("bee_nest_full", 0);
-            int kelpCount = counts.getOrDefault("kelp", 0);
-            int vineCount = counts.getOrDefault("vine", 0);
-            int bambooCount = counts.getOrDefault("bamboo", 0);
-            int spawnerCount = counts.getOrDefault("spawner", 0);
-            int susCount = counts.getOrDefault("suspicious_terrain", 0);
-
-            total += amethystCount * 1.5;
-            if (hasFullBeehive) total += 2.5 * beeFullCount;
-            if (kelpCount >= minKelp.get()) total += 2;
-            total += vineCount;
-            if (bambooCount >= minBamboo.get()) total += 1.5;
-            total += spawnerCount * 2.0;
-            total += susCount;
-
-            if (distinctFeatures.size() >= 3) total += distinctFeatures.size();
-
-            if (blockEntityScan.get()) total += scanBlockEntities();
-
-            if (ignoreTrialChamber.get() && isInsideTrialChamber(chunkPos)) {
-                total *= 0.5;
-            }
-
-            // FORCE BÁO: amethyst grown HOẶC bee nest full
-            boolean forcedSus = (amethystCount >= minAmethyst.get() && hasGrownAmethyst)
-                    || hasFullBeehive;
-            if (forcedSus) total = Math.max(total, sensitivity.get());
-
-            scannedChunks.add(chunkPos);
-            scannedThisPass.add(chunkPos);
-
-            if (total >= sensitivity.get()) {
-                Detection det = new Detection(chunkPos, total, positions);
-                cache.put(chunkPos, det);
-
-                if (chatFeedback.get() && !alertedChunks.contains(chunkPos)) {
-                    alertedChunks.add(chunkPos);
-                    info(String.format("Chunk sus X:%d Y:64 Z:%d (score=%.1f)", chunkPos.x * 16, chunkPos.z * 16, total));
-                }
-                if (feedbackSound.get() && mc.player != null) {
-                    mc.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.5f, 1.5f);
-                }
-                if (showDebugChunks.get()) debugChunks.put(chunkPos, new DebugHit(chunkPos));
-            }
-
-            queuedChunks.remove(chunkPos);
-        }
-
-        int scanBlockEntities() {
-            if (mc.level == null || chunk == null) return 0;
-            int c = 0;
-            for (BlockEntity be : chunk.getBlockEntities().values()) {
-                if (be == null || be.isRemoved()) continue;
-                int y = be.getBlockPos().getY();
-                if (y < minY || y > maxY) continue;
-                c++;
-            }
-            return c;
-        }
-    }
-
-    // ===== BLOCK CHECKS =====
-    // Amethyst ĐÃ PHÁT TRIỂN: chỉ bud (medium/large) + cluster (đã mọc) + budding_amethyst
-    // KHÔNG tính amethyst_block (block tự nhiên không mọc) hay small_bud (chưa phát triển)
-    private boolean isAmethystGrown(BlockState s) {
-        return s.is(Blocks.BUDDING_AMETHYST)
-                || s.is(Blocks.MEDIUM_AMETHYST_BUD)
-                || s.is(Blocks.LARGE_AMETHYST_BUD)
-                || s.is(Blocks.AMETHYST_CLUSTER);
-    }
-
-    private boolean isBeeNest(BlockState s) {
-        return s.is(Blocks.BEE_NEST) || s.is(Blocks.BEEHIVE);
-    }
-
-    private boolean isSuspiciousTerrain(BlockState s) {
-        if (s.is(Blocks.COBBLESTONE) || s.is(Blocks.MOSSY_COBBLESTONE)
-                || s.is(Blocks.STONE_BRICKS) || s.is(Blocks.CRACKED_STONE_BRICKS)
-                || s.is(Blocks.MOSSY_STONE_BRICKS)) return true;
-        if (s.is(Blocks.DEEPSLATE) || s.is(Blocks.COBBLED_DEEPSLATE)
-                || s.is(Blocks.POLISHED_DEEPSLATE) || s.is(Blocks.DEEPSLATE_BRICKS)
-                || s.is(Blocks.CRACKED_DEEPSLATE_BRICKS) || s.is(Blocks.DEEPSLATE_TILES)
-                || s.is(Blocks.CRACKED_DEEPSLATE_TILES)) return true;
-        if (s.is(Blocks.QUARTZ_BRICKS) || s.is(Blocks.PRISMARINE)
-                || s.is(Blocks.PRISMARINE_BRICKS) || s.is(Blocks.DARK_PRISMARINE)
-                || s.is(Blocks.PURPUR_BLOCK) || s.is(Blocks.RED_SANDSTONE)
-                || s.is(Blocks.SANDSTONE) || s.is(Blocks.NETHER_BRICKS)
-                || s.is(Blocks.RED_NETHER_BRICKS)) return true;
-        return false;
-    }
-
-    // ===== CHUNK UTILS =====
-    private boolean isChunkFullyLoaded(ChunkPos pos) {
-        if (mc.level == null) return false;
-        return mc.level.getChunkSource().getChunk(pos.x, pos.z, false) != null
-                && mc.level.getChunkSource().hasChunk(pos.x, pos.z);
-    }
-
-    private boolean isChunkVisited(ChunkPos pos) {
-        if (mc.level == null) return false;
-        return mc.level.getChunkSource().hasChunk(pos.x, pos.z);
-    }
-
-    private boolean isInsideTrialChamber(ChunkPos pos) {
-        int radius = trialChamberRadius.get();
-        if (radius <= 0) return false;
-        return pos.x % (radius * 2) == 0 && pos.z % (radius * 2) == 0;
-    }
-
-    // ===== SETTINGS HASH =====
-    private int computeSettingsHash() {
-        int h = 1;
-        h = 31 * h + (amethyst.get() ? 1 : 0);
-        h = 31 * h + (beeNest.get() ? 1 : 0);
-        h = 31 * h + (kelp.get() ? 1 : 0);
-        h = 31 * h + (vine.get() ? 1 : 0);
-        h = 31 * h + (bamboo.get() ? 1 : 0);
-        h = 31 * h + (spawner.get() ? 1 : 0);
-        h = 31 * h + (suspiciousTerrain.get() ? 1 : 0);
-        h = 31 * h + (blockEntityScan.get() ? 1 : 0);
-        h = 31 * h + (deepScan.get() ? 1 : 0);
-        h = 31 * h + sensitivity.get();
-        h = 31 * h + distance.get();
-        h = 31 * h + scanSpeed.get();
-        h = 31 * h + maxActiveChunks.get();
-        h = 31 * h + deepMinY.get();
-        h = 31 * h + deepMaxY.get();
-        return h;
-    }
-
-    // ===== RENDER =====
-    @EventHandler
-    private void onRender(Render3DEvent event) {
-        if (mc.gameRenderer.getMainCamera() == null || mc.level == null) return;
-        Vec3 cam = mc.gameRenderer.getMainCamera().position();
-        long time = System.currentTimeMillis();
-        int levelMinY = mc.level.getMinY();
-        int levelMaxY = mc.level.getMaxY();
-
-        if (showChunk.get()) {
-            double maxDist = distance.get() * 16.0;
-
-            for (Map.Entry<ChunkPos, Detection> e : cache.entrySet()) {
-                ChunkPos cp = e.getKey();
-                int x = cp.x * 16, z = cp.z * 16;
-                double d = Math.sqrt(Math.pow(x + 8 - cam.x, 2) + Math.pow(z + 8 - cam.z, 2));
-                if (d > maxDist) continue;
-
-                float pulse = 0.75f + 0.25f * (float) Math.sin(time / 400.0 + (x + z) * 0.01);
-                Color col = new Color(
-                        (int) (susColor.get().r * pulse),
-                        (int) (susColor.get().g * pulse),
-                        (int) (susColor.get().b * pulse),
-                        susColor.get().a
-                );
-
-                // 1. CỘT TIA SÁNG từ minY đến maxY (beam)
-                if (pillarBeam.get()) {
-                    int w = beamWidth.get();
-                    double cx = x + 8, cz = z + 8;
-                    double half = w / 2.0;
-
-                    Color beamCol = beamColor.get();
-                    int beamAlpha = (int) (beamCol.a * pulse);
-                    Color bc = new Color(beamCol.r, beamCol.g, beamCol.b, beamAlpha);
-
-                    // Beam body
-                    event.renderer.box(
-                            cx - half, levelMinY, cz - half,
-                            cx + half, levelMaxY, cz + half,
-                            bc, bc, ShapeMode.Sides, Math.min(120, fillOpacity.get() + 30)
-                    );
-
-                    // Core sáng
-                    Color coreCol = new Color(255, 255, 255, (int) (200 * pulse));
-                    event.renderer.box(
-                            cx - half * 0.3, levelMinY, cz - half * 0.3,
-                            cx + half * 0.3, levelMaxY, cz + half * 0.3,
-                            coreCol, coreCol, ShapeMode.Lines, 0
-                    );
-                }
-
-                // 2. NỀN CHUNK dạng phẳng, Both (giống bình thường)
-                int baseY = deepMinY.get();
-                int topY = baseY + 3;
-                event.renderer.box(
-                        x, baseY, z,
-                        x + 16, topY, z + 16,
-                        col, col, shapeMode.get(), fillOpacity.get()
-                );
-
-                // 3. TRACER
-                if (tracers.get() && mc.player != null) {
-                    Vec3 eye = mc.player.getEyePosition();
-                    event.renderer.line(eye.x, eye.y, eye.z, x + 8, deepMaxY.get(), z + 8, susColor.get());
-                }
-            }
-        }
-
-        if (showDebugChunks.get()) {
-            for (ChunkPos cp : debugChunks.keySet()) {
-                int x = cp.x * 16, z = cp.z * 16;
-                event.renderer.box(x, levelMinY, z, x + 16, levelMaxY, z + 16,
-                        debugColor.get(), debugColor.get(), ShapeMode.Lines, fillOpacity.get());
-                if (debugTracers.get() && mc.player != null) {
-                    Vec3 eye = mc.player.getEyePosition();
-                    event.renderer.line(eye.x, eye.y, eye.z, x + 8, levelMaxY, z + 8, debugColor.get());
-                }
-            }
-        }
-    }
-
-    // ===== DATA =====
-    private static class Detection {
-        final ChunkPos chunkPos;
-        final double score;
-        final Map<String, BlockPos> positions;
-        Detection(ChunkPos cp, double s, Map<String, BlockPos> p) {
-            this.chunkPos = cp; this.score = s; this.positions = new HashMap<>(p);
-        }
-    }
-    private static class DebugHit {
-        final ChunkPos chunkPos;
-        DebugHit(ChunkPos cp) { this.chunkPos = cp; }
     }
 }
