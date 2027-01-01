@@ -8,20 +8,21 @@ import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.*;
-import net.minecraft.world.level.chunk.Chunk;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.chunk.LevelChunk;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 public class SusChunkFinder extends Module {
 
     public SusChunkFinder() {
-        super(VxAddon.ADDON, Category.EXPLORE, "SusChunkFinder");
+        super(VxAddon.CATEGORY, "sus-chunk-finder", "Detects suspicious blocks and chunks.");
     }
 
     // ==================== SETTINGS ====================
@@ -227,7 +228,7 @@ public class SusChunkFinder extends Module {
     private final Set<UUID> debugSeen = new HashSet<>();
     private final Map<UUID, String> debugNames = new HashMap<>();
 
-    private Vec3d lastPlayerPos = null;
+    private Vec3 lastPlayerPos = null;
     private int scanQueueSize = 0;
     private int tickCounter = 0;
     private int deepScanCounter = 0;
@@ -249,7 +250,7 @@ public class SusChunkFinder extends Module {
         BREWING_STAND("Brewing Stand", Blocks.BREWING_STAND),
         SPAWNER("Spawner", Blocks.SPAWNER),
         VINE("Vine", Blocks.VINE),
-        WEEPING_VINE("Weeping Vine", Blocks.WEEPING_VINE),
+        WEEPING_VINE("Weeping Vine", Blocks.WEEPING_VINES),
         BEE_NEST("Bee Nest", Blocks.BEE_NEST),
         BEEHIVE("Beehive", Blocks.BEEHIVE),
         BAMBOO("Bamboo", Blocks.BAMBOO),
@@ -315,12 +316,12 @@ public class SusChunkFinder extends Module {
         scanLoadedChunks(playerChunk);
 
         // Player debug
-        if (playerDebugEnabled) {
+        if (playerDebugEnabled.get()) {
             checkPlayerDebug();
         }
 
         // Deep scan
-        if (deepScanEnabled && deepScanCounter >= deepScanInterval) {
+        if (deepScanEnabled.get() && deepScanCounter >= deepScanInterval.get()) {
             deepScanCounter = 0;
             performDeepScan();
         }
@@ -332,9 +333,9 @@ public class SusChunkFinder extends Module {
     // ==================== PLAYER DEBUG ====================
 
     private void checkPlayerDebug() {
-        if (!playerDebugEnabled) return;
+        if (!playerDebugEnabled.get()) return;
         checkPlayerLoginLogout();
-        if (trackTeleports) checkPlayerTeleport();
+        if (trackTeleports.get()) checkPlayerTeleport();
     }
 
     private void checkPlayerLoginLogout() {
@@ -343,13 +344,11 @@ public class SusChunkFinder extends Module {
         Set<UUID> present = new HashSet<>();
         Map<UUID, String> names = new HashMap<>();
 
-        for (PlayerInfo info : mc.level.getPlayers().values()) {
-            if (info.getGameProfile() != null) {
-                UUID uuid = info.getGameProfile().getId();
-                if (uuid != null) {
-                    present.add(uuid);
-                    names.put(uuid, info.getGameProfile().getName());
-                }
+        for (Player player : mc.level.players()) {
+            UUID uuid = player.getUUID();
+            if (uuid != null) {
+                present.add(uuid);
+                names.put(uuid, player.getName().getString());
             }
         }
 
@@ -385,7 +384,7 @@ public class SusChunkFinder extends Module {
     }
 
     private void debugLog(String msg) {
-        if (playerDebugLogs) {
+        if (playerDebugLogs.get()) {
             info("§d[Vx SusChunkFinder §6Debug§d] §f" + msg);
         }
     }
@@ -393,7 +392,7 @@ public class SusChunkFinder extends Module {
     // ==================== CHUNK MANAGEMENT ====================
 
     private void removeChunksOutsideRange(ChunkPos center) {
-        int maxDist = scanRadiusChunks + 1;
+        int maxDist = scanRadiusChunks.get() + 1;
         loadedChunks.removeIf(c -> {
             int dx = Math.abs(c.x - center.x);
             int dz = Math.abs(c.z - center.z);
@@ -412,8 +411,8 @@ public class SusChunkFinder extends Module {
 
     private void queueNearbyChunks(ChunkPos center) {
         if (mc.level == null) return;
-        for (int dx = -scanRadiusChunks; dx <= scanRadiusChunks; dx++) {
-            for (int dz = -scanRadiusChunks; dz <= scanRadiusChunks; dz++) {
+        for (int dx = -scanRadiusChunks.get(); dx <= scanRadiusChunks.get(); dx++) {
+            for (int dz = -scanRadiusChunks.get(); dz <= scanRadiusChunks.get(); dz++) {
                 ChunkPos pos = new ChunkPos(center.x + dx, center.z + dz);
                 if (mc.level.getChunkSource().hasChunk(pos.x, pos.z)) {
                     if (loadedChunks.add(pos)) {
@@ -428,13 +427,13 @@ public class SusChunkFinder extends Module {
     private void scanLoadedChunks(ChunkPos center) {
         if (mc.level == null) return;
 
-        int tasksToRun = Math.min(scanQueue.size(), Math.max(1, maxScanTasks));
+        int tasksToRun = Math.min(scanQueue.size(), Math.max(1, maxScanTasks.get()));
         for (int i = 0; i < tasksToRun; i++) {
             ChunkPos next = scanQueue.poll();
             if (next == null) break;
             scanQueueSize--;
 
-            Chunk chunk = mc.level.getChunkSource().getChunkNow(next.x, next.z);
+            LevelChunk chunk = mc.level.getChunkSource().getChunkNow(next.x, next.z);
             if (chunk == null) continue;
 
             ScanTask task = new ScanTask(next, chunk, this);
@@ -444,7 +443,7 @@ public class SusChunkFinder extends Module {
                 // Check cooldown before alerting
                 long now = System.currentTimeMillis();
                 Long lastAlert = alertTimes.get(next);
-                if (lastAlert == null || now - lastAlert >= alertCooldown) {
+                if (lastAlert == null || now - lastAlert >= alertCooldown.get()) {
                     alertTimes.put(next, now);
                     sendFeedback(next, task.detection());
                 }
@@ -459,7 +458,7 @@ public class SusChunkFinder extends Module {
 
         ChunkPos playerChunk = new ChunkPos(mc.player.blockPosition());
         BlockPos center = mc.player.blockPosition();
-        int radius = deepScanRadius;
+        int radius = deepScanRadius.get();
 
         Detection deepDetection = new Detection();
 
@@ -483,7 +482,7 @@ public class SusChunkFinder extends Module {
                     }
 
                     // Trial Chamber detection
-                    if (detectTrialSpawner && (
+                    if (detectTrialSpawner.get() && (
                             block == Blocks.TUFF_BRICKS
                             || block == Blocks.POLISHED_TUFF
                             || block == Blocks.TUFF_BRICK_STAIRS
@@ -504,7 +503,7 @@ public class SusChunkFinder extends Module {
     // ==================== FEEDBACK ====================
 
     private void sendFeedback(ChunkPos chunkPos, Detection detection) {
-        if (!chatFeedback) return;
+        if (!chatFeedback.get()) return;
         if (!alertedChunks.add(chunkPos)) return; // Already alerted this chunk
 
         String summary = buildSummary(detection);
@@ -545,14 +544,14 @@ public class SusChunkFinder extends Module {
 
     private void pruneDebugChunks() {
         long now = System.currentTimeMillis();
-        debugChunks.entrySet().removeIf(e -> now - e.getValue() > debugChunkTimeout);
+        debugChunks.entrySet().removeIf(e -> now - e.getValue() > debugChunkTimeout.get());
     }
 
     // ==================== RENDER ====================
 
     @Override
     public void onRender3D(Render3DEvent event) {
-        if (!renderChunks && !renderTracers && !renderDebugChunks) return;
+        if (!renderChunks.get() && !renderTracers.get() && !renderDebugChunks.get()) return;
         if (mc.player == null) return;
 
         for (Map.Entry<ChunkPos, Detection> entry : detections.entrySet()) {
@@ -560,15 +559,15 @@ public class SusChunkFinder extends Module {
             Detection detection = entry.getValue();
             if (detection.isEmpty()) continue;
 
-            if (renderChunks) {
+            if (renderChunks.get()) {
                 renderChunkBox(event, chunkPos, detection);
             }
-            if (renderTracers) {
+            if (renderTracers.get()) {
                 renderTracers(event, detection);
             }
         }
 
-        if (renderDebugChunks) {
+        if (renderDebugChunks.get()) {
             for (Map.Entry<ChunkPos, Long> entry : debugChunks.entrySet()) {
                 renderDebugChunkBox(event, entry.getKey());
             }
@@ -577,74 +576,56 @@ public class SusChunkFinder extends Module {
 
     private void renderChunkBox(Render3DEvent event, ChunkPos chunkPos, Detection detection) {
         int color = getDetectionColor(detection);
-        float alpha = renderOpacity * 0.01f;
+        int alpha = (int) (255 * renderOpacity.get() * 0.01f);
 
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
-        int maxX = minX + 15;
-        int maxZ = minZ + 15;
+        int maxX = minX + 16;
+        int maxZ = minZ + 16;
         double y = mc.player.getY() - 0.5;
 
-        Vec3d v1 = new Vec3d(minX, y, minZ);
-        Vec3d v2 = new Vec3d(maxX, y, minZ);
-        Vec3d v3 = new Vec3d(maxX, y, maxZ);
-        Vec3d v4 = new Vec3d(minX, y, maxZ);
+        SettingColor boxColor = new SettingColor((color >> 16) & 255, (color >> 8) & 255, color & 255, alpha);
+        SettingColor fillColor = new SettingColor((color >> 16) & 255, (color >> 8) & 255, color & 255, (int) (alpha * 0.3f));
 
-        SettingColor boxColor = new SettingColor(color, (int) (255 * alpha));
+        event.renderer.box(minX, y, minZ, maxX, y + 0.01, maxZ,
+            renderChunkFill.get() ? fillColor : new SettingColor(0, 0, 0, 0),
+            boxColor, renderChunkFill.get() ? ShapeMode.Both : ShapeMode.Lines, 0);
 
-        event.line(v1, v2, boxColor, renderLineWidth);
-        event.line(v2, v3, boxColor, renderLineWidth);
-        event.line(v3, v4, boxColor, renderLineWidth);
-        event.line(v4, v1, boxColor, renderLineWidth);
-
-        if (renderChunkFill) {
-            event.box(new Vec3d(minX, y, minZ), new Vec3d(maxX, y + 0.01, maxZ),
-                    new SettingColor(color, (int) (255 * alpha * 0.3f)), false, ShapeMode.Filled);
-        }
-
-        if (renderText) {
+        if (renderText.get()) {
             String label = buildSummary(detection);
             if (!label.isEmpty()) {
-                event.text(new Vec3d((minX + maxX) / 2.0, y + 1.0, (minZ + maxZ) / 2.0),
-                        new SettingColor(color, 255), label);
+                event.renderer.text(label, (minX + maxX) / 2.0, y + 1.0, (minZ + maxZ) / 2.0,
+                    boxColor, 1.0, true, false);
             }
         }
     }
 
     private void renderTracers(Render3DEvent event, Detection detection) {
-        Vec3d from = mc.player.getEyePosition();
+        Vec3 from = mc.player.getEyePosition();
         for (Found found : detection.foundList()) {
-            Vec3d to = new Vec3d(found.pos.getX() + 0.5, found.pos.getY() + 0.5, found.pos.getZ() + 0.5);
+            Vec3 to = new Vec3(found.pos.getX() + 0.5, found.pos.getY() + 0.5, found.pos.getZ() + 0.5);
             double dist = from.distanceTo(to);
-            if (dist > tracerMaxDistance) continue;
+            if (dist > tracerMaxDistance.get()) continue;
 
-            float alpha = 1f - (float) (dist / tracerMaxDistance);
-            SettingColor lineColor = new SettingColor(0xFF, 0x00, 0xFF, (int) (255 * alpha));
-            event.line(from, to, lineColor, tracerLineWidth);
+            float alpha = 1f - (float) (dist / tracerMaxDistance.get());
+            SettingColor lineColor = new SettingColor(255, 0, 255, (int) (255 * alpha));
+            event.renderer.line(from.x, from.y, from.z, to.x, to.y, to.z, lineColor);
         }
     }
 
     private void renderDebugChunkBox(Render3DEvent event, ChunkPos chunkPos) {
         int color = 0xFFAA00;
-        float alpha = renderOpacity * 0.01f;
+        int alpha = (int) (255 * renderOpacity.get() * 0.01f);
 
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
-        int maxX = minX + 15;
-        int maxZ = minZ + 15;
+        int maxX = minX + 16;
+        int maxZ = minZ + 16;
         double y = mc.player.getY() - 0.5;
 
-        SettingColor boxColor = new SettingColor(color, (int) (255 * alpha));
-
-        Vec3d v1 = new Vec3d(minX, y, minZ);
-        Vec3d v2 = new Vec3d(maxX, y, minZ);
-        Vec3d v3 = new Vec3d(maxX, y, maxZ);
-        Vec3d v4 = new Vec3d(minX, y, maxZ);
-
-        event.line(v1, v2, boxColor, renderLineWidth);
-        event.line(v2, v3, boxColor, renderLineWidth);
-        event.line(v3, v4, boxColor, renderLineWidth);
-        event.line(v4, v1, boxColor, renderLineWidth);
+        SettingColor boxColor = new SettingColor((color >> 16) & 255, (color >> 8) & 255, color & 255, alpha);
+        event.renderer.box(minX, y, minZ, maxX, y + 0.01, maxZ,
+            new SettingColor(0, 0, 0, 0), boxColor, ShapeMode.Lines, 0);
     }
 
     private int getDetectionColor(Detection detection) {
@@ -718,11 +699,11 @@ public class SusChunkFinder extends Module {
 
     public static class ScanTask {
         private final ChunkPos chunkPos;
-        private final Chunk chunk;
+        private final LevelChunk chunk;
         private final Detection detection = new Detection();
         private final SusChunkFinder module;
 
-        public ScanTask(ChunkPos chunkPos, Chunk chunk, SusChunkFinder module) {
+        public ScanTask(ChunkPos chunkPos, LevelChunk chunk, SusChunkFinder module) {
             this.chunkPos = chunkPos;
             this.chunk = chunk;
             this.module = module;
@@ -730,47 +711,43 @@ public class SusChunkFinder extends Module {
         }
 
         private void scan() {
-            if (chunk == null || mc.level == null) return;
+            if (chunk == null || module.mc.level == null) return;
 
             int minX = chunkPos.getMinBlockX();
             int minZ = chunkPos.getMinBlockZ();
-            int minY = mc.level.getMinBuildHeight();
-            int maxY = mc.level.getMaxBuildHeight();
+            int minY = module.mc.level.getMinBuildHeight();
+            int maxY = module.mc.level.getMaxBuildHeight();
 
+            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
             for (int x = 0; x < 16; x++) {
                 for (int y = minY; y < maxY; y++) {
                     for (int z = 0; z < 16; z++) {
-                        int sectionY = y - minY;
-                        if (sectionY < 0 || sectionY >= 16 * 16) continue;
-
-                        BlockPos pos = new BlockPos(minX + x, y, minZ + z);
-                        BlockState state = chunk.getBlockState(x, sectionY, z);
+                        pos.set(minX + x, y, minZ + z);
+                        BlockState state = chunk.getBlockState(pos);
                         Block block = state.getBlock();
 
-                        // Block check
                         for (SusBlock sus : SusBlock.values()) {
                             if (sus.block == block) {
-                                detection.add(new Found(sus.name, pos));
+                                detection.add(new Found(sus.name, pos.immutable()));
                                 break;
                             }
                         }
 
-                        // BlockEntity check
-                        if (module.scanBlockEntities) {
+                        if (module.scanBlockEntities.get()) {
                             try {
-                                BlockEntity be = chunk.getBlockEntity(x, sectionY, z);
+                                BlockEntity be = chunk.getBlockEntity(pos);
                                 if (be != null) {
-                                    if (module.detectChest && be instanceof ChestBlockEntity) {
-                                        detection.add(new Found("Chest", pos));
+                                    if (module.detectChest.get() && be instanceof ChestBlockEntity) {
+                                        detection.add(new Found("Chest", pos.immutable()));
                                     }
-                                    if (module.detectShulker && be instanceof ShulkerBoxBlockEntity) {
-                                        detection.add(new Found("Shulker", pos));
+                                    if (module.detectShulker.get() && be instanceof ShulkerBoxBlockEntity) {
+                                        detection.add(new Found("Shulker", pos.immutable()));
                                     }
-                                    if (module.detectTrialSpawner && be instanceof TrialSpawner) {
-                                        detection.add(new Found("Trial Spawner", pos));
+                                    if (module.detectTrialSpawner.get() && be instanceof TrialSpawnerBlockEntity) {
+                                        detection.add(new Found("Trial Spawner", pos.immutable()));
                                     }
-                                    if (module.detectBeeNest && be instanceof BeehiveBlockEntity) {
-                                        detection.add(new Found("Bee Nest", pos));
+                                    if (module.detectBeeNest.get() && be instanceof BeehiveBlockEntity) {
+                                        detection.add(new Found("Bee Nest", pos.immutable()));
                                     }
                                 }
                             } catch (Exception ignored) {
