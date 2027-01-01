@@ -139,19 +139,19 @@ public class SusChunkFinder extends Module {
       BoolSetting.Builder var10002 = (BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("feedback-sound")).defaultValue(true);
       Setting var10003 = this.chatFeedback;
       Objects.requireNonNull(var10003);
-      this.feedbackSound = var10001.add(((BoolSetting.Builder)var10002.visible(var10003::get)).build());
+      this.feedbackSound = var10001.add(((BoolSetting.Builder)var10002.visible(() -> (Boolean) var10003.get())).build());
       this.alertSuspiciousChunk = this.sgGeneral.add(((BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("alert-suspicious-chunk")).defaultValue(true)).build());
       var10001 = this.sgGeneral;
       IntSetting.Builder var14 = ((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("alert-cooldown")).defaultValue(4000)).min(500).max(30000).sliderMin(500).sliderMax(10000);
       var10003 = this.alertSuspiciousChunk;
       Objects.requireNonNull(var10003);
-      this.alertCooldown = var10001.add(((IntSetting.Builder)var14.visible(var10003::get)).build());
+      this.alertCooldown = var10001.add(((IntSetting.Builder)var14.visible(() -> (Boolean) var10003.get())).build());
       this.ignoreTrialChamber = this.sgGeneral.add(((BoolSetting.Builder)((BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("ignore-trial-chamber")).defaultValue(true)).description("Bỏ qua block sus nếu nằm trong Trial Chamber (không có base player)")).build());
       var10001 = this.sgGeneral;
       var14 = (IntSetting.Builder)((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("trial-chamber-radius")).defaultValue(16)).min(8).max(48).sliderMin(8).sliderMax(48).description("Bán kính coi là 'trong' Trial Chamber (block)");
       var10003 = this.ignoreTrialChamber;
       Objects.requireNonNull(var10003);
-      this.trialChamberRadius = var10001.add(((IntSetting.Builder)var14.visible(var10003::get)).build());
+      this.trialChamberRadius = var10001.add(((IntSetting.Builder)var14.visible(() -> (Boolean) var10003.get())).build());
       this.blockEntityScan = this.sgEntity.add(((BoolSetting.Builder)((BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("block-entity-scan")).defaultValue(true)).description("Quét block entity trong chunk (chest, shulker, ...)")).build());
       this.minEnderChest = this.sgEntity.add(((IntSetting.Builder)((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("min-ender-chest")).defaultValue(1)).min(1).max(256).visible(() -> false)).build());
       this.minChest = this.sgEntity.add(((IntSetting.Builder)((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("min-chest")).defaultValue(4)).min(1).max(256).visible(() -> false)).build());
@@ -162,12 +162,12 @@ public class SusChunkFinder extends Module {
       var14 = ((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("deep-min-y")).defaultValue(-64)).min(-64).max(320).sliderMin(-64).sliderMax(320);
       var10003 = this.deepScan;
       Objects.requireNonNull(var10003);
-      this.deepMinY = var10001.add(((IntSetting.Builder)var14.visible(var10003::get)).build());
+      this.deepMinY = var10001.add(((IntSetting.Builder)var14.visible(() -> (Boolean) var10003.get())).build());
       var10001 = this.sgDeep;
       var14 = ((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("deep-max-y")).defaultValue(320)).min(-64).max(320).sliderMin(-64).sliderMax(320);
       var10003 = this.deepScan;
       Objects.requireNonNull(var10003);
-      this.deepMaxY = var10001.add(((IntSetting.Builder)var14.visible(var10003::get)).build());
+      this.deepMaxY = var10001.add(((IntSetting.Builder)var14.visible(() -> (Boolean) var10003.get())).build());
       this.skipAirQuick = this.sgDeep.add(((BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("skip-air-fast")).defaultValue(true)).build());
       this.minBlockY = this.sgDeep.add(((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("min-block-y")).defaultValue(-64)).min(-64).max(320).sliderMin(-64).sliderMax(320).build());
       this.bypassDelayMs = this.sgBypass.add(((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("tick-delay-ms")).defaultValue(0)).min(0).max(5000).sliderMin(0).sliderMax(500).build());
@@ -180,49 +180,49 @@ public class SusChunkFinder extends Module {
       var14 = (IntSetting.Builder)((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("teleport-threshold")).defaultValue(24)).min(8).max(200).sliderMin(8).sliderMax(128).description("Dịch chuyển > ngưỡng này (block) trong 1 tick → tpa/rtp/home");
       var10003 = this.playerDebug;
       Objects.requireNonNull(var10003);
-      this.teleportThreshold = var10001.add(((IntSetting.Builder)var14.visible(var10003::get)).build());
+      this.teleportThreshold = var10001.add(((IntSetting.Builder)var14.visible(() -> (Boolean) var10003.get())).build());
       var10001 = this.sgDebug;
       BoolSetting.Builder var19 = (BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("detect-logout")).defaultValue(true);
       var10003 = this.playerDebug;
       Objects.requireNonNull(var10003);
-      this.debugLogout = var10001.add(((BoolSetting.Builder)var19.visible(var10003::get)).build());
+      this.debugLogout = var10001.add(((BoolSetting.Builder)var19.visible(() -> (Boolean) var10003.get())).build());
       var10001 = this.sgDebug;
       var19 = (BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("detect-login")).defaultValue(true);
       var10003 = this.playerDebug;
       Objects.requireNonNull(var10003);
-      this.debugLogin = var10001.add(((BoolSetting.Builder)var19.visible(var10003::get)).build());
+      this.debugLogin = var10001.add(((BoolSetting.Builder)var19.visible(() -> (Boolean) var10003.get())).build());
       var10001 = this.sgDebug;
       var19 = (BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("detect-teleport")).defaultValue(true);
       var10003 = this.playerDebug;
       Objects.requireNonNull(var10003);
-      this.debugTeleport = var10001.add(((BoolSetting.Builder)var19.visible(var10003::get)).build());
+      this.debugTeleport = var10001.add(((BoolSetting.Builder)var19.visible(() -> (Boolean) var10003.get())).build());
       var10001 = this.sgDebug;
       var19 = (BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("debug-chat")).defaultValue(true);
       var10003 = this.playerDebug;
       Objects.requireNonNull(var10003);
-      this.debugChat = var10001.add(((BoolSetting.Builder)var19.visible(var10003::get)).build());
+      this.debugChat = var10001.add(((BoolSetting.Builder)var19.visible(() -> (Boolean) var10003.get())).build());
       var10001 = this.sgDebug;
       IntSetting.Builder var23 = (IntSetting.Builder)((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("debug-chunk-expire-ms")).defaultValue(120000)).min(5000).max(600000).sliderMin(5000).sliderMax(300000).description("Chunk đánh dấu hết hạn sau (ms)");
       var10003 = this.playerDebug;
       Objects.requireNonNull(var10003);
-      this.debugChunkExpire = var10001.add(((IntSetting.Builder)var23.visible(var10003::get)).build());
+      this.debugChunkExpire = var10001.add(((IntSetting.Builder)var23.visible(() -> (Boolean) var10003.get())).build());
       this.showChunk = this.sgRender.add(((BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("show-chunk")).defaultValue(true)).build());
       var10001 = this.sgRender;
       var23 = ((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("show-chunk-height")).defaultValue(100)).min(-64).max(320).sliderMin(-64).sliderMax(320);
       var10003 = this.showChunk;
       Objects.requireNonNull(var10003);
-      this.showChunkHeight = var10001.add(((IntSetting.Builder)var23.visible(var10003::get)).build());
+      this.showChunkHeight = var10001.add(((IntSetting.Builder)var23.visible(() -> (Boolean) var10003.get())).build());
       this.tracers = this.sgRender.add(((BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("tracers")).defaultValue(true)).build());
       var10001 = this.sgRender;
       EnumSetting.Builder var25 = (EnumSetting.Builder)((EnumSetting.Builder)(new EnumSetting.Builder()).name("shape-mode")).defaultValue(ShapeMode.Both);
       var10003 = this.showChunk;
       Objects.requireNonNull(var10003);
-      this.shapeMode = var10001.add(((EnumSetting.Builder)var25.visible(var10003::get)).build());
+      this.shapeMode = var10001.add(((EnumSetting.Builder)var25.visible(() -> (Boolean) var10003.get())).build());
       var10001 = this.sgRender;
       IntSetting.Builder var26 = ((IntSetting.Builder)((IntSetting.Builder)(new IntSetting.Builder()).name("fill-opacity")).defaultValue(35)).min(0).max(255).sliderMin(0).sliderMax(255);
       var10003 = this.showChunk;
       Objects.requireNonNull(var10003);
-      this.opacity = var10001.add(((IntSetting.Builder)var26.visible(var10003::get)).build());
+      this.opacity = var10001.add(((IntSetting.Builder)var26.visible(() -> (Boolean) var10003.get())).build());
       this.color = this.sgRender.add(((ColorSetting.Builder)((ColorSetting.Builder)(new ColorSetting.Builder()).name("sus-color")).defaultValue(new SettingColor(255, 64, 220)).description("Màu chunk nghi ngờ (mặc định hồng tím)")).build());
       this.debugColor = this.sgRender.add(((ColorSetting.Builder)((ColorSetting.Builder)(new ColorSetting.Builder()).name("debug-color")).defaultValue(new SettingColor(220, 100, 255)).description("Màu chunk player debug")).build());
       this.showDebugChunks = this.sgRender.add(((BoolSetting.Builder)((BoolSetting.Builder)(new BoolSetting.Builder()).name("show-debug-chunks")).defaultValue(true)).build());
@@ -272,10 +272,10 @@ public class SusChunkFinder extends Module {
 
    @EventHandler
    private void onTick(TickEvent.Post event) {
-      if (this.mc.field_1724 != null && this.mc.field_1687 != null) {
-         if (this.lastLevel != this.mc.field_1687) {
+      if (this.mc.player != null && this.mc.level != null) {
+         if (this.lastLevel != this.mc.level) {
             this.clearAllData();
-            this.lastLevel = this.mc.field_1687;
+            this.lastLevel = this.mc.level;
             this.lastSettingsHash = Integer.MIN_VALUE;
          }
 
@@ -299,7 +299,7 @@ public class SusChunkFinder extends Module {
          }
 
          this.lastScanTick = now;
-         ChunkPos playerChunk = new ChunkPos(this.mc.field_1724.method_24515());
+         ChunkPos playerChunk = new ChunkPos(this.mc.player.blockPosition());
          this.removeChunksOutsideRange(playerChunk);
          this.removeUnloadedChunks();
          this.queueNearbyChunks(playerChunk);
@@ -309,12 +309,12 @@ public class SusChunkFinder extends Module {
    }
 
    private void tickPlayerDebug() {
-      if (this.mc.method_1562() != null) {
+      if (this.mc.getConnection() != null) {
          Set<UUID> present = new HashSet();
          Map<UUID, String> names = new HashMap();
 
-         for(PlayerInfo info : this.mc.method_1562().method_45732()) {
-            Object profile = info.method_2966();
+         for(PlayerInfo info : this.mc.getConnection().getOnlinePlayers()) {
+            Object profile = info.getProfile();
             UUID id = this.profileId(profile);
             String name = this.profileName(profile);
             if (id != null) {
@@ -328,11 +328,11 @@ public class SusChunkFinder extends Module {
                if (!this.knownPlayers.containsKey(id)) {
                   String name = (String)names.get(id);
                   Player p = this.findPlayer(id);
-                  if (p != null && p != this.mc.field_1724) {
-                     ChunkPos c = new ChunkPos(p.method_24515());
+                  if (p != null && p != this.mc.player) {
+                     ChunkPos c = new ChunkPos(p.blockPosition());
                      this.markDebugChunk(c, name, "LOGIN");
                      if ((Boolean)this.debugChat.get()) {
-                        this.info("§d[Debug] §f%s §aLOGIN §7@ §f[%d, %d]", new Object[]{name, c.field_9181, c.field_9180});
+                        this.info("§d[Debug] §f%s §aLOGIN §7@ §f[%d, %d]", new Object[]{name, c.x, c.z});
                      }
                   }
 
@@ -351,7 +351,7 @@ public class SusChunkFinder extends Module {
                if (lastC != null) {
                   this.markDebugChunk(lastC, name, "LOGOUT");
                   if ((Boolean)this.debugChat.get()) {
-                     this.info("§d[Debug] §f%s §cLOGOUT §7from §f[%d, %d]", new Object[]{name, lastC.field_9181, lastC.field_9180});
+                     this.info("§d[Debug] §f%s §cLOGOUT §7from §f[%d, %d]", new Object[]{name, lastC.x, lastC.z});
                   }
                }
 
@@ -364,23 +364,23 @@ public class SusChunkFinder extends Module {
          if ((Boolean)this.debugTeleport.get()) {
             int thresh = (Integer)this.teleportThreshold.get();
 
-            for(Player p : this.mc.field_1687.method_18456()) {
-               if (p != this.mc.field_1724) {
-                  UUID id = p.method_5667();
-                  Vec3 cur = p.method_73189();
+            for(Player p : this.mc.level.players()) {
+               if (p != this.mc.player) {
+                  UUID id = p.getUUID();
+                  Vec3 cur = p.position();
                   Vec3 prev = (Vec3)this.lastPos.get(id);
-                  ChunkPos curChunk = new ChunkPos(p.method_24515());
+                  ChunkPos curChunk = new ChunkPos(p.blockPosition());
                   if (prev != null) {
-                     double d = cur.method_1022(prev);
+                     double d = cur.distanceToSqr(prev);
                      if (d >= (double)thresh) {
                         ChunkPos prevChunk = (ChunkPos)this.lastChunk.get(id);
-                        boolean jumpedChunk = prevChunk == null || prevChunk.field_9181 != curChunk.field_9181 || prevChunk.field_9180 != curChunk.field_9180;
+                        boolean jumpedChunk = prevChunk == null || prevChunk.x != curChunk.x || prevChunk.z != curChunk.z;
                         if (jumpedChunk) {
-                           String name = p.method_5477().getString();
+                           String name = p.getDisplayName().getString();
                            String type = this.classifyTeleport(prev, cur, d);
                            this.markDebugChunk(curChunk, name, type + " (" + (int)d + "b)");
                            if ((Boolean)this.debugChat.get()) {
-                              this.info("§d[Debug] §f%s §e%s §7→ §f[%d, %d]", new Object[]{name, type, curChunk.field_9181, curChunk.field_9180});
+                              this.info("§d[Debug] §f%s §e%s §7→ §f[%d, %d]", new Object[]{name, type, curChunk.x, curChunk.z});
                            }
                         }
                      }
@@ -388,7 +388,7 @@ public class SusChunkFinder extends Module {
 
                   this.lastPos.put(id, cur);
                   this.lastChunk.put(id, curChunk);
-                  this.knownPlayers.putIfAbsent(id, p.method_5477().getString());
+                  this.knownPlayers.putIfAbsent(id, p.getDisplayName().getString());
                }
             }
          }
@@ -453,7 +453,7 @@ public class SusChunkFinder extends Module {
    }
 
    private String classifyTeleport(Vec3 from, Vec3 to, double dist) {
-      double dy = to.field_1351 - from.field_1351;
+      double dy = to.y - from.y;
       if (Math.abs(dy) > (double)30.0F) {
          return "TP/Y";
       } else if (dist > (double)500.0F) {
@@ -464,11 +464,11 @@ public class SusChunkFinder extends Module {
    }
 
    private Player findPlayer(UUID id) {
-      if (this.mc.field_1687 == null) {
+      if (this.mc.level == null) {
          return null;
       } else {
-         for(Player p : this.mc.field_1687.method_18456()) {
-            if (p.method_5667().equals(id)) {
+         for(Player p : this.mc.level.players()) {
+            if (p.getUUID().equals(id)) {
                return p;
             }
          }
@@ -503,12 +503,12 @@ public class SusChunkFinder extends Module {
 
    private boolean isWithinRange(ChunkPos chunk, ChunkPos center) {
       int range = (Integer)this.distance.get();
-      return Math.abs(chunk.field_9181 - center.field_9181) <= range && Math.abs(chunk.field_9180 - center.field_9180) <= range;
+      return Math.abs(chunk.x - center.x) <= range && Math.abs(chunk.z - center.z) <= range;
    }
 
    private long getChunkDistanceSquared(ChunkPos a, ChunkPos b) {
-      long dx = (long)a.field_9181 - (long)b.field_9181;
-      long dz = (long)a.field_9180 - (long)b.field_9180;
+      long dx = (long)a.x - (long)b.x;
+      long dz = (long)a.z - (long)b.z;
       return dx * dx + dz * dz;
    }
 
@@ -542,7 +542,7 @@ public class SusChunkFinder extends Module {
 
       for(int x = -range; x <= range; ++x) {
          for(int z = -range; z <= range; ++z) {
-            ChunkPos pos = new ChunkPos(center.field_9181 + x, center.field_9180 + z);
+            ChunkPos pos = new ChunkPos(center.x + x, center.z + z);
             if (!this.scannedChunks.contains(pos) && !this.queuedChunks.contains(pos) && this.isChunkLoaded(pos) && (!(Boolean)this.strictLoaded.get() || this.isChunkFullyLoaded(pos)) && (!(Boolean)this.skipUnvisitedChunks.get() || this.isChunkVisited(pos))) {
                candidates.add(pos);
             }
@@ -553,8 +553,8 @@ public class SusChunkFinder extends Module {
 
       for(ChunkPos pos : candidates) {
          if (!this.scannedChunks.contains(pos) && !this.queuedChunks.contains(pos)) {
-            int minY = (Boolean)this.deepScan.get() ? (Integer)this.deepMinY.get() : this.mc.field_1687.method_31607();
-            int maxY = (Boolean)this.deepScan.get() ? (Integer)this.deepMaxY.get() : this.mc.field_1687.method_31600();
+            int minY = (Boolean)this.deepScan.get() ? (Integer)this.deepMinY.get() : this.mc.level.getMinY();
+            int maxY = (Boolean)this.deepScan.get() ? (Integer)this.deepMaxY.get() : this.mc.level.getMaxY();
             this.scanQueue.add(new ScanTask(pos, minY, maxY));
             this.queuedChunks.add(pos);
          }
@@ -563,18 +563,18 @@ public class SusChunkFinder extends Module {
    }
 
    private boolean isChunkLoaded(ChunkPos pos) {
-      return this.mc.field_1687 == null ? false : this.mc.field_1687.method_2935().method_12123(pos.field_9181, pos.field_9180);
+      return this.mc.level == null ? false : this.mc.level.getChunkSource().hasChunk(pos.x, pos.z);
    }
 
    private boolean isChunkFullyLoaded(ChunkPos pos) {
-      return this.mc.field_1687 == null ? false : this.mc.field_1687.method_2935().method_12123(pos.field_9181, pos.field_9180);
+      return this.mc.level == null ? false : this.mc.level.getChunkSource().hasChunk(pos.x, pos.z);
    }
 
    private boolean isChunkVisited(ChunkPos pos) {
-      if (this.mc.field_1687 != null && this.mc.field_1724 != null) {
-         ChunkPos pc = new ChunkPos(this.mc.field_1724.method_24515());
-         int dist = Math.max(Math.abs(pos.field_9181 - pc.field_9181), Math.abs(pos.field_9180 - pc.field_9180));
-         return dist <= (Integer)this.mc.field_1690.method_42503().method_41753() + 1;
+      if (this.mc.level != null && this.mc.player != null) {
+         ChunkPos pc = new ChunkPos(this.mc.player.blockPosition());
+         int dist = Math.max(Math.abs(pos.x - pc.x), Math.abs(pos.z - pc.z));
+         return dist <= (Integer)this.mc.options.renderDistance().get() + 1;
       } else {
          return false;
       }
@@ -597,7 +597,7 @@ public class SusChunkFinder extends Module {
             int processed;
             for(processed = 0; !task.finished() && processed < budget; ++processed) {
                BlockPos pos = task.nextPosition();
-               if (pos != null && pos.method_10264() >= (Integer)this.minBlockY.get()) {
+               if (pos != null && pos.getY() >= (Integer)this.minBlockY.get()) {
                   this.checkBlock(task, pos);
                }
             }
@@ -624,8 +624,8 @@ public class SusChunkFinder extends Module {
    }
 
    private void checkBlock(ScanTask task, BlockPos pos) {
-      BlockState state = this.mc.field_1687.method_8320(pos);
-      if (!(Boolean)this.skipAirQuick.get() || !state.method_26215()) {
+      BlockState state = this.mc.level.getBlockState(pos);
+      if (!(Boolean)this.skipAirQuick.get() || !state.isAir()) {
          if ((Boolean)this.ignoreTrialChamber.get() && !task.trialChamberChecked) {
             task.trialChamberChecked = true;
             task.isTrialChamberChunk = this.isInsideTrialChamber(pos);
@@ -636,33 +636,33 @@ public class SusChunkFinder extends Module {
          }
 
          if (!(Boolean)this.ignoreTrialChamber.get() || !task.isTrialChamberChunk || task.hasPlayerBase) {
-            if ((Boolean)this.amethyst.get() && state.method_27852(Blocks.field_27164)) {
+            if ((Boolean)this.amethyst.get() && state.is(Blocks.AMETHYST_CLUSTER)) {
                task.add("Amethyst", pos);
             }
 
-            if ((Boolean)this.buddingAmethyst.get() && state.method_27852(Blocks.field_27160)) {
+            if ((Boolean)this.buddingAmethyst.get() && state.is(Blocks.BUDDING_AMETHYST)) {
                task.add("Budding Amethyst", pos);
             }
 
-            if ((Boolean)this.beeNest.get() && (state.method_27852(Blocks.field_20421) || state.method_27852(Blocks.field_20422))) {
-               int honey = (Integer)state.method_11654(BlockStateProperties.field_20420);
+            if ((Boolean)this.beeNest.get() && (state.is(Blocks.BEE_NEST) || state.is(Blocks.BEEHIVE))) {
+               int honey = (Integer)state.getValue(BlockStateProperties.HONEY_LEVEL);
                if (honey >= 5) {
                   task.add("Bee Nest", pos);
                }
             }
 
-            if ((Boolean)this.kelp.get() && (state.method_27852(Blocks.field_9993) || state.method_27852(Blocks.field_10463))) {
-               BlockState above = this.mc.field_1687.method_8320(pos.method_10084());
-               if (!above.method_27852(Blocks.field_9993) && !above.method_27852(Blocks.field_10463)) {
+            if ((Boolean)this.kelp.get() && (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT))) {
+               BlockState above = this.mc.level.getBlockState(pos.above());
+               if (!above.is(Blocks.KELP) && !above.is(Blocks.KELP_PLANT)) {
                   int columnLen = this.countKelpColumn(pos);
                   task.addKelpColumn(columnLen);
                   task.setKelpPos(pos);
                }
             }
 
-            if ((Boolean)this.vine.get() && state.method_27852(Blocks.field_10597)) {
-               BlockState above = this.mc.field_1687.method_8320(pos.method_10084());
-               if (!above.method_27852(Blocks.field_10597)) {
+            if ((Boolean)this.vine.get() && state.is(Blocks.VINE)) {
+               BlockState above = this.mc.level.getBlockState(pos.above());
+               if (!above.is(Blocks.VINE)) {
                   int columnLen = this.countVineColumn(pos);
                   if (columnLen >= (Integer)this.minVine.get()) {
                      task.add("Long Vine", pos);
@@ -670,7 +670,7 @@ public class SusChunkFinder extends Module {
                }
             }
 
-            if ((Boolean)this.spawner.get() && state.method_27852(Blocks.field_10260)) {
+            if ((Boolean)this.spawner.get() && state.is(Blocks.SPAWNER)) {
                task.add("Spawner", pos);
             }
 
@@ -690,11 +690,11 @@ public class SusChunkFinder extends Module {
       if (!task.blockEntitiesScanned) {
          task.blockEntitiesScanned = true;
          ChunkPos cp = task.chunk;
-         LevelChunk chunk = this.mc.field_1687.method_2935().method_21730(cp.field_9181, cp.field_9180);
+         LevelChunk chunk = this.mc.level.getChunkSource().getChunk(cp.x, cp.z);
          if (chunk != null) {
-            for(BlockEntity be : chunk.method_12214().values()) {
-               BlockPos pos = be.method_11016();
-               int y = pos.method_10264();
+            for(BlockEntity be : chunk.getBlockEntities().values()) {
+               BlockPos pos = be.getBlockPos();
+               int y = pos.getY();
                if (y >= task.minY && y < task.maxY && y >= (Integer)this.minBlockY.get() && (!(Boolean)this.ignoreTrialChamber.get() || !task.isTrialChamberChunk || task.hasPlayerBase)) {
                   if (be instanceof SpawnerBlockEntity) {
                      ++task.enderChestCount;
@@ -707,7 +707,7 @@ public class SusChunkFinder extends Module {
                      if (task.chestPos == null) {
                         task.chestPos = pos;
                      }
-                  } else if (be instanceof FurnaceBlockEntity && this.mc.field_1687.method_8320(pos).method_27852(Blocks.field_16334)) {
+                  } else if (be instanceof FurnaceBlockEntity && this.mc.level.getBlockState(pos).is(Blocks.SMOKER)) {
                      ++task.smokerCount;
                      if (task.smokerPos == null) {
                         task.smokerPos = pos;
@@ -725,13 +725,13 @@ public class SusChunkFinder extends Module {
       BlockPos cur = topPos;
 
       for(int guard = 0; guard < 512; ++guard) {
-         BlockState s = this.mc.field_1687.method_8320(cur);
-         if (!s.method_27852(Blocks.field_9993) && !s.method_27852(Blocks.field_10463)) {
+         BlockState s = this.mc.level.getBlockState(cur);
+         if (!s.is(Blocks.KELP) && !s.is(Blocks.KELP_PLANT)) {
             break;
          }
 
          ++len;
-         cur = cur.method_10074();
+         cur = cur.below();
       }
 
       return len;
@@ -742,20 +742,20 @@ public class SusChunkFinder extends Module {
       BlockPos cur = topPos;
 
       for(int guard = 0; guard < 512; ++guard) {
-         BlockState s = this.mc.field_1687.method_8320(cur);
-         if (!s.method_27852(Blocks.field_10597)) {
+         BlockState s = this.mc.level.getBlockState(cur);
+         if (!s.is(Blocks.VINE)) {
             break;
          }
 
          ++len;
-         cur = cur.method_10074();
+         cur = cur.below();
       }
 
       return len;
    }
 
    private boolean isSuspiciousTerrain(BlockState state) {
-      return state.method_27852(Blocks.field_10445) || state.method_27852(Blocks.field_9989) || state.method_27852(Blocks.field_10056) || state.method_27852(Blocks.field_10416) || state.method_27852(Blocks.field_10065) || state.method_27852(Blocks.field_10161) || state.method_27852(Blocks.field_9975) || state.method_27852(Blocks.field_10148) || state.method_27852(Blocks.field_10334) || state.method_27852(Blocks.field_10218) || state.method_27852(Blocks.field_10075) || state.method_27852(Blocks.field_37577) || state.method_27852(Blocks.field_42751) || state.method_27852(Blocks.field_40294) || state.method_27852(Blocks.field_10033) || state.method_27852(Blocks.field_10336) || state.method_27852(Blocks.field_16541) || state.method_27852(Blocks.field_9983) || state.method_27852(Blocks.field_10576) || state.method_27852(Blocks.field_10167) || state.method_27852(Blocks.field_10425);
+      return state.is(Blocks.COBBLESTONE) || state.is(Blocks.MOSSY_COBBLESTONE) || state.is(Blocks.STONE_BRICKS) || state.is(Blocks.CRACKED_STONE_BRICKS) || state.is(Blocks.MOSSY_STONE_BRICKS) || state.is(Blocks.OAK_PLANKS) || state.is(Blocks.SPRUCE_PLANKS) || state.is(Blocks.BIRCH_PLANKS) || state.is(Blocks.JUNGLE_PLANKS) || state.is(Blocks.ACACIA_PLANKS) || state.is(Blocks.DARK_OAK_PLANKS) || state.is(Blocks.MANGROVE_PLANKS) || state.is(Blocks.CHERRY_PLANKS) || state.is(Blocks.BAMBOO_PLANKS) || state.is(Blocks.GLASS) || state.is(Blocks.TORCH) || state.is(Blocks.LANTERN) || state.is(Blocks.LADDER) || state.is(Blocks.IRON_BARS) || state.is(Blocks.RAIL) || state.is(Blocks.POWERED_RAIL);
    }
 
    private boolean isInsideTrialChamber(BlockPos pos) {
@@ -768,9 +768,9 @@ public class SusChunkFinder extends Module {
          for(int dx = -r; dx <= r; dx += 4) {
             for(int dz = -r; dz <= r; dz += 4) {
                for(int dy = -8; dy <= 8; dy += 4) {
-                  m.method_10103(pos.method_10263() + dx, pos.method_10264() + dy, pos.method_10260() + dz);
-                  BlockState s = this.mc.field_1687.method_8320(m);
-                  if (s.method_27852(Blocks.field_47336) || s.method_27852(Blocks.field_48851)) {
+                  m.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
+                  BlockState s = this.mc.level.getBlockState(m);
+                  if (s.is(Blocks.TRIAL_SPAWNER) || s.is(Blocks.VAULT)) {
                      return true;
                   }
                }
@@ -789,10 +789,10 @@ public class SusChunkFinder extends Module {
       for(int dx = -r; dx <= r; dx += 3) {
          for(int dz = -r; dz <= r; dz += 3) {
             for(int dy = -6; dy <= 6; dy += 3) {
-               m.method_10103(pos.method_10263() + dx, pos.method_10264() + dy, pos.method_10260() + dz);
-               BlockState s = this.mc.field_1687.method_8320(m);
-               if (s.method_27852(Blocks.field_9980) || s.method_27852(Blocks.field_10181) || s.method_27852(Blocks.field_16333) || s.method_27852(Blocks.field_16334) || s.method_27852(Blocks.field_10535) || s.method_27852(Blocks.field_10485) || s.method_27852(Blocks.field_10333) || s.method_27852(Blocks.field_9973) || s.method_27852(Blocks.field_10149) || s.method_27852(Blocks.field_10521) || s.method_27852(Blocks.field_10161) || s.method_27852(Blocks.field_9975) || s.method_27852(Blocks.field_10056) || s.method_27852(Blocks.field_16328) || s.method_27852(Blocks.field_16331) || s.method_27852(Blocks.field_16336) || s.method_27852(Blocks.field_10083) || s.method_27852(Blocks.field_16329) || s.method_27852(Blocks.field_16330) || s.method_27852(Blocks.field_17563)) {
-                  hints.add(s.method_26204());
+               m.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
+               BlockState s = this.mc.level.getBlockState(m);
+               if (s.is(Blocks.CRAFTING_TABLE) || s.is(Blocks.FURNACE) || s.is(Blocks.BLAST_FURNACE) || s.is(Blocks.SMOKER) || s.is(Blocks.ANVIL) || s.is(Blocks.ENCHANTING_TABLE) || s.is(Blocks.BREWING_STAND) || s.is(Blocks.IRON_DOOR) || s.is(Blocks.OAK_DOOR) || s.is(Blocks.SPRUCE_DOOR) || s.is(Blocks.OAK_PLANKS) || s.is(Blocks.SPRUCE_PLANKS) || s.is(Blocks.STONE_BRICKS) || s.is(Blocks.BARREL) || s.is(Blocks.FLETCHING_TABLE) || s.is(Blocks.CARTOGRAPHY_TABLE) || s.is(Blocks.LOOM) || s.is(Blocks.SMITHING_TABLE) || s.is(Blocks.LECTERN) || s.is(Blocks.COMPOSTER)) {
+                  hints.add(s.getBlock());
                   if (hints.size() >= 2) {
                      return true;
                   }
@@ -803,7 +803,7 @@ public class SusChunkFinder extends Module {
 
       if (hints.size() == 1) {
          Block b = (Block)hints.get(0);
-         if (b == Blocks.field_9980 || b == Blocks.field_10181 || b == Blocks.field_16333 || b == Blocks.field_16334 || b == Blocks.field_10535 || b == Blocks.field_10485 || b == Blocks.field_10333 || b == Blocks.field_16328 || b == Blocks.field_16329) {
+         if (b == Blocks.CRAFTING_TABLE || b == Blocks.FURNACE || b == Blocks.BLAST_FURNACE || b == Blocks.SMOKER || b == Blocks.ANVIL || b == Blocks.ENCHANTING_TABLE || b == Blocks.BREWING_STAND || b == Blocks.BARREL || b == Blocks.SMITHING_TABLE) {
             return true;
          }
       }
@@ -817,9 +817,9 @@ public class SusChunkFinder extends Module {
          ChunkPos realChunk = new ChunkPos(anchor.pos);
          if (this.alertedChunks.add(realChunk)) {
             if ((Boolean)this.chatFeedback.get()) {
-               this.info("§d[Vx SusChunkFinder] §fSusChunkFinder §fX: %d Y: %d Z: %d", new Object[]{anchor.pos.method_10263(), anchor.pos.method_10264(), anchor.pos.method_10260()});
-               if ((Boolean)this.feedbackSound.get() && this.mc.field_1724 != null) {
-                  this.mc.field_1724.method_5783((SoundEvent)SoundEvents.field_14622.comp_349(), 0.8F, 1.4F);
+               this.info("§d[Vx SusChunkFinder] §fSusChunkFinder §fX: %d Y: %d Z: %d", new Object[]{anchor.pos.getX(), anchor.pos.getY(), anchor.pos.getZ()});
+               if ((Boolean)this.feedbackSound.get() && this.mc.player != null) {
+                  this.mc.player.playSound((SoundEvent)SoundEvents.NOTE_BLOCK_PLING.comp_349(), 0.8F, 1.4F);
                }
 
             }
@@ -829,8 +829,8 @@ public class SusChunkFinder extends Module {
 
    @EventHandler
    private void onRender(Render3DEvent event) {
-      if (this.mc.field_1724 != null && this.mc.field_1687 != null) {
-         ChunkPos playerChunk = new ChunkPos(this.mc.field_1724.method_24515());
+      if (this.mc.player != null && this.mc.level != null) {
+         ChunkPos playerChunk = new ChunkPos(this.mc.player.blockPosition());
          Vec3 camera = this.cameraPos();
          SettingColor base = (SettingColor)this.color.get();
          SettingColor fill = new SettingColor(base.r, base.g, base.b, (Integer)this.opacity.get());
@@ -841,15 +841,15 @@ public class SusChunkFinder extends Module {
                BlockPos anchor = ((Found)det.found.get(0)).pos;
                ChunkPos chunk = new ChunkPos(anchor);
                if (this.isWithinRange(chunk, playerChunk) && this.isChunkLoaded(chunk)) {
-                  int x = chunk.method_8326();
-                  int z = chunk.method_8328();
+                  int x = chunk.getMinBlockX();
+                  int z = chunk.getMinBlockZ();
                   int y = (Integer)this.showChunkHeight.get();
                   if ((Boolean)this.showChunk.get()) {
                      event.renderer.box((double)x, (double)y, (double)z, (double)(x + 16), (double)y + 0.02, (double)(z + 16), fill, base, (ShapeMode)this.shapeMode.get(), 0);
                   }
 
                   if ((Boolean)this.tracers.get()) {
-                     event.renderer.line(camera.field_1352, camera.field_1351, camera.field_1350, (double)(x + 8), (double)y, (double)(z + 8), base);
+                     event.renderer.line(camera.x, camera.y, camera.z, (double)(x + 8), (double)y, (double)(z + 8), base);
                   }
                }
             }
@@ -861,15 +861,15 @@ public class SusChunkFinder extends Module {
 
             for(Map.Entry<ChunkPos, DebugHit> e : this.debugChunks.entrySet()) {
                ChunkPos c = (ChunkPos)e.getKey();
-               int x = c.method_8326();
-               int z = c.method_8328();
+               int x = c.getMinBlockX();
+               int z = c.getMinBlockZ();
                int y = (Integer)this.showChunkHeight.get();
                if ((Boolean)this.showChunk.get()) {
                   event.renderer.box((double)x, (double)y, (double)z, (double)(x + 16), (double)y + 0.05, (double)(z + 16), dFill, dBase, (ShapeMode)this.shapeMode.get(), 0);
                }
 
                if ((Boolean)this.debugTracers.get()) {
-                  event.renderer.line(camera.field_1352, camera.field_1351, camera.field_1350, (double)(x + 8), (double)y, (double)(z + 8), dBase);
+                  event.renderer.line(camera.x, camera.y, camera.z, (double)(x + 8), (double)y, (double)(z + 8), dBase);
                }
             }
          }
@@ -878,7 +878,7 @@ public class SusChunkFinder extends Module {
    }
 
    private Vec3 cameraPos() {
-      Camera cam = this.mc.field_1773.method_19418();
+      Camera cam = this.mc.gameRenderer.getMainCamera();
 
       try {
          Method m = cam.getClass().getMethod("getPos");
@@ -898,7 +898,7 @@ public class SusChunkFinder extends Module {
       } catch (Throwable var5) {
       }
 
-      return this.mc.field_1724 != null ? this.mc.field_1724.method_33571() : Vec3.field_1353;
+      return this.mc.player != null ? this.mc.player.position() : Vec3.ZERO;
    }
 
    private static class Found {
@@ -906,7 +906,7 @@ public class SusChunkFinder extends Module {
       private final BlockPos pos;
       private Found(String name, BlockPos pos) {
          this.name = name;
-         this.pos = pos.method_10062();
+         this.pos = pos.immutable();
       }
    }
 
@@ -945,9 +945,9 @@ public class SusChunkFinder extends Module {
       }
 
       private boolean isAtChunkOrigin(BlockPos pos) {
-         return pos.method_10263() == this.chunk.method_8326()
-            && pos.method_10260() == this.chunk.method_8328()
-            && pos.method_10264() == this.minY;
+         return pos.getX() == this.chunk.getMinBlockX()
+            && pos.getZ() == this.chunk.getMinBlockZ()
+            && pos.getY() == this.minY;
       }
 
       private boolean finished() {
@@ -962,19 +962,19 @@ public class SusChunkFinder extends Module {
          int localZ = column / 16;
          int y = this.minY + yOffset;
          this.index++;
-         return new BlockPos(this.chunk.method_8326() + localX, y,
-            this.chunk.method_8328() + localZ);
+         return new BlockPos(this.chunk.getMinBlockX() + localX, y,
+            this.chunk.getMinBlockZ() + localZ);
       }
 
       private void add(String name, BlockPos pos) {
          this.counts.merge(name, 1, Integer::sum);
-         this.positions.putIfAbsent(name, pos.method_10062());
+         this.positions.putIfAbsent(name, pos.immutable());
       }
 
       private void addKelpColumn(int amount) { this.kelpBlocks += amount; }
 
       private void setKelpPos(BlockPos pos) {
-         if (this.kelpPos == null) this.kelpPos = pos.method_10062();
+         if (this.kelpPos == null) this.kelpPos = pos.immutable();
       }
 
       private Detection finish(int sensitivity, int minKelp, int minVine,
@@ -992,39 +992,39 @@ public class SusChunkFinder extends Module {
             total++;
             this.counts.put("Kelp", 1);
             if (this.kelpPos == null)
-               this.kelpPos = new BlockPos(this.chunk.method_8326(), 0, this.chunk.method_8328());
+               this.kelpPos = new BlockPos(this.chunk.getMinBlockX(), 0, this.chunk.getMinBlockZ());
             this.positions.putIfAbsent("Kelp", this.kelpPos);
          }
          if (this.enderChestCount >= minEnderChest) {
             total += 2;
             this.counts.put("EnderChest", 1);
             this.positions.putIfAbsent("EnderChest", this.enderChestPos != null ? this.enderChestPos :
-               new BlockPos(this.chunk.method_8326(), 0, this.chunk.method_8328()));
+               new BlockPos(this.chunk.getMinBlockX(), 0, this.chunk.getMinBlockZ()));
          }
          if (this.chestCount >= minChest) {
             total += 2;
             this.counts.put("Chest", 1);
             this.positions.putIfAbsent("Chest", this.chestPos != null ? this.chestPos :
-               new BlockPos(this.chunk.method_8326(), 0, this.chunk.method_8328()));
+               new BlockPos(this.chunk.getMinBlockX(), 0, this.chunk.getMinBlockZ()));
          }
          if (this.shulkerCount >= minShulker) {
             total += 2;
             this.counts.put("Shulker", 1);
             this.positions.putIfAbsent("Shulker", this.shulkerPos != null ? this.shulkerPos :
-               new BlockPos(this.chunk.method_8326(), 0, this.chunk.method_8328()));
+               new BlockPos(this.chunk.getMinBlockX(), 0, this.chunk.getMinBlockZ()));
          }
          if (this.smokerCount >= minSmoker) {
             total += 2;
             this.counts.put("Smoker", 1);
             this.positions.putIfAbsent("Smoker", this.smokerPos != null ? this.smokerPos :
-               new BlockPos(this.chunk.method_8326(), 0, this.chunk.method_8328()));
+               new BlockPos(this.chunk.getMinBlockX(), 0, this.chunk.getMinBlockZ()));
          }
 
          if (total >= sensitivity) {
             for (Map.Entry<String, Integer> entry : this.counts.entrySet()) {
                if ("Amethyst".equals(entry.getKey()) && entry.getValue() < 2) continue;
                BlockPos pos = this.positions.get(entry.getKey());
-               if (pos == null) pos = new BlockPos(this.chunk.method_8326(), 0, this.chunk.method_8328());
+               if (pos == null) pos = new BlockPos(this.chunk.getMinBlockX(), 0, this.chunk.getMinBlockZ());
                detection.found.add(new Found(entry.getKey(), pos));
             }
          }
