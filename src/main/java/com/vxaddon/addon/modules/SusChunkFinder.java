@@ -247,6 +247,7 @@ public class SusChunkFinder extends Module {
       this.clearAllData();
       this.lastLevel = null;
       this.lastSettingsHash = Integer.MIN_VALUE;
+      this.lastScanTick = 0L;
    }
 
    public void onDeactivate() {
