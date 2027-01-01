@@ -33,6 +33,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BeehiveBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
@@ -645,7 +646,7 @@ public class SusChunkFinder extends Module {
             }
 
             if ((Boolean)this.beeNest.get() && (state.is(Blocks.BEE_NEST) || state.is(Blocks.BEEHIVE))) {
-               int honey = (Integer)state.getValue(BlockStateProperties.HONEY_LEVEL);
+               int honey = (Integer)state.getValue(BeehiveBlock.HONEY_LEVEL);
                if (honey >= 5) {
                   task.add("Bee Nest", pos);
                }
@@ -690,7 +691,7 @@ public class SusChunkFinder extends Module {
       if (!task.blockEntitiesScanned) {
          task.blockEntitiesScanned = true;
          ChunkPos cp = task.chunk;
-         LevelChunk chunk = this.mc.level.getChunkSource().getChunk(cp.x, cp.z);
+         LevelChunk chunk = this.mc.level.getChunkSource().getChunk(cp.x, cp.z, false);
          if (chunk != null) {
             for(BlockEntity be : chunk.getBlockEntities().values()) {
                BlockPos pos = be.getBlockPos();
@@ -819,7 +820,7 @@ public class SusChunkFinder extends Module {
             if ((Boolean)this.chatFeedback.get()) {
                this.info("§d[Vx SusChunkFinder] §fSusChunkFinder §fX: %d Y: %d Z: %d", new Object[]{anchor.pos.getX(), anchor.pos.getY(), anchor.pos.getZ()});
                if ((Boolean)this.feedbackSound.get() && this.mc.player != null) {
-                  this.mc.player.playSound((SoundEvent)SoundEvents.NOTE_BLOCK_PLING.comp_349(), 0.8F, 1.4F);
+                  this.mc.player.playSound((SoundEvent)SoundEvents.NOTE_BLOCK_PLING.value(), 0.8F, 1.4F);
                }
 
             }
