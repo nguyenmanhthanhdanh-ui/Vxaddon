@@ -732,15 +732,15 @@ public class SusChunkFinder extends Module {
 
             // --- Chỉ thêm Amethyst khi có đủ cụm ---
             if (amethystClusters >= module.minAmethystCluster.get()) {
-                detection.add(new Found("Amethyst Cluster", chunkPos.getMinBlockPos()));
+                detection.add(new Found("Amethyst Cluster", new BlockPos(chunkPos.getMinBlockX(), 0, chunkPos.getMinBlockZ())));
             }
             // --- Chỉ thêm Vine khi chuỗi dọc đủ dài ---
             if (maxVineCol >= module.minVineColumn.get()) {
-                detection.add(new Found("Vine (len " + maxVineCol + ")", chunkPos.getMinBlockPos()));
+                detection.add(new Found("Vine (len " + maxVineCol + ")", new BlockPos(chunkPos.getMinBlockX(), 0, chunkPos.getMinBlockZ())));
             }
             // --- Chỉ thêm Cave Vine khi chuỗi dọc đủ dài ---
             if (maxCaveVineCol >= module.minCaveVineColumn.get()) {
-                detection.add(new Found("Cave Vine (len " + maxCaveVineCol + ")", chunkPos.getMinBlockPos()));
+                detection.add(new Found("Cave Vine (len " + maxCaveVineCol + ")", new BlockPos(chunkPos.getMinBlockX(), 0, chunkPos.getMinBlockZ())));
             }
         }
 
