@@ -79,6 +79,10 @@ public class SusChunkFinder extends Module {
 
     private final Setting<Boolean> showChunk = sgRender.add(new BoolSetting.Builder()
         .name("show-chunk").defaultValue(true).build());
+    private final Setting<Integer> showChunkY = sgRender.add(new IntSetting.Builder()
+        .name("show-chunk-y").description("Fixed Y level used to render the chunk marker.")
+        .defaultValue(64).min(-64).max(320).sliderMin(-64).sliderMax(320)
+        .visible(showChunk::get).build());
     private final Setting<Boolean> tracers = sgRender.add(new BoolSetting.Builder()
         .name("tracers").defaultValue(true).build());
     private final Setting<ShapeMode> shapeMode = sgRender.add(new EnumSetting.Builder<ShapeMode>()
@@ -248,7 +252,7 @@ public class SusChunkFinder extends Module {
             if (!inRange(cp, center) || !loaded(cp)) continue;
             Result result = entry.getValue();
             double x = cp.getMinBlockX(), z = cp.getMinBlockZ();
-            double y = result.firstPos == null ? mc.player.getY() : result.firstPos.getY();
+            double y = showChunkY.get();
             if (showChunk.get()) event.renderer.box(x, y, z, x + 16, y + 0.08, z + 16, fill, base, shapeMode.get(), 0);
             if (tracers.get()) {
                 event.renderer.line(camera.x, camera.y, camera.z, x + 8, y + 0.1, z + 8, beamColor.get());
