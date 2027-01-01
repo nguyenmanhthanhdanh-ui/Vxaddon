@@ -28,6 +28,7 @@ public class VxAddon extends MeteorAddon {
         Modules modules = Modules.get();
 
         modules.add(new SusChunkFinder());
+        modules.add(new SusChunkFinderV2());
         modules.add(new StashFinder());
         modules.add(new KelpESP());
         modules.add(new VxStorageESP());
