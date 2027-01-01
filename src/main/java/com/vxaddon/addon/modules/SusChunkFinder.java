@@ -18,7 +18,6 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.BeehiveBlock;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.KelpBlock;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -182,13 +181,18 @@ public class SusChunkFinder extends Module {
             BlockPos found = current.next(pos);
             if (found != null) inspect(current, found);
         }
-        if (current.finished()) finishCurrent();
+        if (current.finished()) {
+            current.finishGrowth();
+            finishCurrent();
+        }
     }
 
     private void inspect(ScanTask task, BlockPos pos) {
         var state = mc.level.getBlockState(pos);
-        if (amethyst.get() && (state.is(Blocks.BUDDING_AMETHYST) || state.is(Blocks.AMETHYST_CLUSTER)
-            || state.is(Blocks.LARGE_AMETHYST_BUD) || state.is(Blocks.MEDIUM_AMETHYST_BUD) || state.is(Blocks.SMALL_AMETHYST_BUD))) {
+        // Count the geode source and developed crystal formations only.
+        // Small/medium buds are excluded because they are easy to over-count.
+        if (amethyst.get() && (state.is(Blocks.BUDDING_AMETHYST)
+            || state.is(Blocks.LARGE_AMETHYST_BUD) || state.is(Blocks.AMETHYST_CLUSTER))) {
             task.amethyst++;
             task.mark(pos);
         }
@@ -196,14 +200,10 @@ public class SusChunkFinder extends Module {
             int honey = state.hasProperty(BeehiveBlock.HONEY_LEVEL) ? state.getValue(BeehiveBlock.HONEY_LEVEL) : 0;
             if (honey >= 5) { task.bee++; task.mark(pos); }
         }
-        if (kelp.get() && state.is(Blocks.KELP) && state.getValue(KelpBlock.AGE) >= 20) {
-            task.kelp++;
-            task.mark(pos);
-        }
-        if (vine.get() && state.is(Blocks.VINE)) {
-            task.vines++;
-            task.mark(pos);
-        }
+        // Growth evidence is evaluated as a continuous vertical column below.
+        // A single isolated Kelp/Vine block is never counted as a grown structure.
+        task.trackGrowth(pos, kelp.get() && (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT)),
+            vine.get() && state.is(Blocks.VINE));
         if (storage.get() && (state.is(Blocks.CHEST) || state.is(Blocks.TRAPPED_CHEST) || state.is(Blocks.BARREL)
             || state.is(Blocks.SHULKER_BOX) || state.is(Blocks.ENDER_CHEST))) {
             task.storage++;
@@ -258,29 +258,89 @@ public class SusChunkFinder extends Module {
     }
 
     private static class ScanTask {
+        private static final int MIN_KELP_COLUMN = 3;
+        private static final int MIN_VINE_COLUMN = 4;
+
         private final ChunkPos chunk;
         private final int minY;
+        private final int height;
         private final int total;
         private int index;
         private int amethyst, bee, kelp, vines, storage, spawners;
         private BlockPos firstPos;
+
+        // Scan order is column-major, bottom-to-top, so vertical growth can be
+        // measured without loading or repeatedly walking the same positions.
+        private int activeX = Integer.MIN_VALUE;
+        private int activeZ = Integer.MIN_VALUE;
+        private int kelpRun, vineRun;
+        private BlockPos kelpRunStart, vineRunStart;
+
         private ScanTask(ChunkPos chunk, int minY, int maxY) {
             this.chunk = chunk;
             this.minY = minY;
-            this.total = Math.max(0, 256 * (maxY - minY));
+            this.height = Math.max(0, maxY - minY);
+            this.total = 256 * height;
         }
+
         private boolean finished() { return index >= total; }
+
         private BlockPos next(BlockPos.MutableBlockPos pos) {
-            if (finished()) return null;
-            int yOffset = index / 256;
-            int column = index % 256;
+            if (finished() || height == 0) return null;
+            int column = index / height;
+            int yOffset = index % height;
             int x = column & 15;
             int z = column >> 4;
             index++;
             pos.set(chunk.getMinBlockX() + x, minY + yOffset, chunk.getMinBlockZ() + z);
             return pos;
         }
-        private void mark(BlockPos pos) { if (firstPos == null) firstPos = pos.immutable(); }
+
+        private void trackGrowth(BlockPos pos, boolean isKelp, boolean isVine) {
+            if (pos.getX() != activeX || pos.getZ() != activeZ) {
+                flushKelpRun();
+                flushVineRun();
+                activeX = pos.getX();
+                activeZ = pos.getZ();
+            }
+
+            if (isKelp) {
+                if (kelpRun == 0) kelpRunStart = pos.immutable();
+                kelpRun++;
+            } else flushKelpRun();
+
+            if (isVine) {
+                if (vineRun == 0) vineRunStart = pos.immutable();
+                vineRun++;
+            } else flushVineRun();
+        }
+
+        private void flushKelpRun() {
+            if (kelpRun >= MIN_KELP_COLUMN) {
+                kelp += kelpRun;
+                mark(kelpRunStart);
+            }
+            kelpRun = 0;
+            kelpRunStart = null;
+        }
+
+        private void flushVineRun() {
+            if (vineRun >= MIN_VINE_COLUMN) {
+                vines += vineRun;
+                mark(vineRunStart);
+            }
+            vineRun = 0;
+            vineRunStart = null;
+        }
+
+        private void finishGrowth() {
+            flushKelpRun();
+            flushVineRun();
+        }
+
+        private void mark(BlockPos pos) {
+            if (firstPos == null && pos != null) firstPos = pos.immutable();
+        }
     }
 
     private static class Result {
