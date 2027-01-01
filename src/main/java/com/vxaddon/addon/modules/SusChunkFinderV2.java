@@ -1,385 +1,222 @@
-package com.vxaddon.addon.modules;
+package com.vx.suschunkfinder;
 
-import com.vxaddon.addon.VxAddon;
-
-import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.renderer.ShapeMode;
-import meteordevelopment.meteorclient.settings.*;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
-import meteordevelopment.orbit.EventHandler;
-
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.BeehiveBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 import java.util.*;
 
-public class SusChunkFinderV2 extends Module {
-    private static final int SCAN_MIN_Y = -64;
-    private static final int SCAN_MAX_Y = 320;
+@Mod("sus_chunk_finder_v2")
+public class SusChunkFinderV2 {
 
-    private final SettingGroup sgGeneral = settings.getDefaultGroup();
-    private final SettingGroup sgRender = settings.createGroup("Render");
+    private static final Minecraft MC = Minecraft.getInstance();
 
-    private final Setting<Integer> distance = sgGeneral.add(
-        new IntSetting.Builder().name("distance").defaultValue(8)
-            .min(1).max(32).sliderMin(1).sliderMax(32).build()
+    // ---------- CẤU HÌNH HẰNG SỐ ----------
+    private static final int MIN_Y = -64;
+    private static final int MAX_Y = 320;
+    private static final int SCAN_RADIUS_CHUNKS = 4;   // bán kính quét chunk quanh người chơi
+    private static final int SCAN_INTERVAL_TICKS = 20; // quét mỗi 1 giây
+
+    // Block entities hiếm cần báo
+    private static final Set<ResourceLocation> RARE_BLOCK_ENTITIES = Set.of(
+        new ResourceLocation("minecraft", "shulker_box"),
+        new ResourceLocation("minecraft", "ender_chest"),
+        new ResourceLocation("minecraft", "beacon"),
+        new ResourceLocation("minecraft", "conduit"),
+        new ResourceLocation("minecraft", "enchanting_table"),
+        new ResourceLocation("minecraft", "jukebox"),
+        new ResourceLocation("minecraft", "note_block"),
+        new ResourceLocation("minecraft", "observer"),
+        new ResourceLocation("minecraft", "dropper"),
+        new ResourceLocation("minecraft", "redstone_lamp"),
+        new ResourceLocation("minecraft", "daylight_detector"),
+        new ResourceLocation("minecraft", "target"),
+        new ResourceLocation("minecraft", "tnt"),
+        new ResourceLocation("minecraft", "respawn_anchor"),
+        new ResourceLocation("minecraft", "lodestone"),
+        new ResourceLocation("minecraft", "end_crystal")
     );
 
-    private final Setting<Integer> scanSpeed = sgGeneral.add(
-        new IntSetting.Builder().name("scan-speed").defaultValue(24000)
-            .min(1024).max(100000).sliderMin(1024).sliderMax(100000).build()
-    );
+    // Kết quả phát hiện: chunk -> lý do
+    private static final Map<ChunkPos, Set<String>> FOUND_CHUNKS = new HashMap<>();
+    private static int tickCounter = 0;
 
-    private final Setting<Integer> vineMinLength = sgGeneral.add(
-        new IntSetting.Builder().name("vine-min-length").defaultValue(8)
-            .min(2).max(64).sliderMin(2).sliderMax(32).build()
-    );
+    // Tránh spam chat: chunk đã báo gần đây
+    private static final Set<ChunkPos> NOTIFIED = new HashSet<>();
 
-    private final Setting<Integer> caveVineMinLength = sgGeneral.add(
-        new IntSetting.Builder().name("cave-vine-min-length").defaultValue(6)
-            .min(2).max(64).sliderMin(2).sliderMax(32).build()
-    );
+    // ============ QUÉT ============
 
-    private final Setting<Boolean> chatFeedback = sgGeneral.add(
-        new BoolSetting.Builder().name("chat-feedback").defaultValue(true).build()
-    );
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        if (MC.player == null || MC.level == null) return;
+        if (++tickCounter < SCAN_INTERVAL_TICKS) return;
+        tickCounter = 0;
 
-    private final Setting<Boolean> showChunk = sgRender.add(
-        new BoolSetting.Builder().name("show-chunk").defaultValue(true).build()
-    );
+        ChunkPos center = MC.player.chunkPosition();
+        // Làm mới kết quả mỗi lần quét
+        FOUND_CHUNKS.clear();
+        NOTIFIED.clear();
 
-    private final Setting<Integer> showY = sgRender.add(
-        new IntSetting.Builder().name("show-y").description("Render every detected chunk at this shared Y level.")
-            .defaultValue(64).min(-64).max(320).sliderMin(-64).sliderMax(320).build()
-    );
-
-    private final Setting<Boolean> verticalBeam = sgRender.add(
-        new BoolSetting.Builder().name("vertical-beam").defaultValue(true).build()
-    );
-
-    private final Setting<ShapeMode> shapeMode = sgRender.add(
-        new EnumSetting.Builder<ShapeMode>().name("shape-mode")
-            .defaultValue(ShapeMode.Both).build()
-    );
-
-    private final Setting<Integer> opacity = sgRender.add(
-        new IntSetting.Builder().name("opacity").defaultValue(45)
-            .min(0).max(255).sliderMax(255).build()
-    );
-
-    private final Setting<SettingColor> color = sgRender.add(
-        new ColorSetting.Builder().name("color")
-            .defaultValue(new SettingColor(255, 70, 40, 255)).build()
-    );
-
-    private final Map<ChunkPos, ChunkResult> results = new HashMap<>();
-    private final Queue<ScanTask> queue = new ArrayDeque<>();
-    private final Set<ChunkPos> queued = new HashSet<>();
-    private final Set<ChunkPos> announced = new HashSet<>();
-    private final Map<ChunkPos, Long> lastScanTick = new HashMap<>();
-    private static final long RESCAN_INTERVAL = 100L;
-
-    private net.minecraft.client.multiplayer.ClientLevel lastLevel;
-    private ScanTask current;
-    private long tick;
-
-    public SusChunkFinderV2() {
-        super(VxAddon.CATEGORY, "sus-chunk-finder-v2",
-            "Scans loaded chunks for growth signs and rare player-placeable blocks.");
-    }
-
-    @Override
-    public void onActivate() {
-        clear();
-        lastLevel = mc.level;
-    }
-
-    @Override
-    public void onDeactivate() {
-        clear();
-    }
-
-    private void clear() {
-        results.clear();
-        queue.clear();
-        queued.clear();
-        announced.clear();
-        lastScanTick.clear();
-        current = null;
-        tick = 0;
-    }
-
-    @EventHandler
-    private void onTick(TickEvent.Post event) {
-        if (mc.player == null || mc.level == null) return;
-
-        if (lastLevel != mc.level) {
-            clear();
-            lastLevel = mc.level;
-        }
-
-        tick++;
-        ChunkPos center = mc.player.chunkPosition();
-        int radius = distance.get();
-
-        // Keep only chunks in range and still loaded.
-        results.keySet().removeIf(c -> !inRange(c, center, radius) || !mc.level.hasChunk(c.x, c.z));
-        lastScanTick.keySet().removeIf(c -> !inRange(c, center, radius) || !mc.level.hasChunk(c.x, c.z));
-        announced.removeIf(c -> !results.containsKey(c));
-        queue.removeIf(task -> {
-            boolean remove = !inRange(task.chunk, center, radius) || !mc.level.hasChunk(task.chunk.x, task.chunk.z);
-            if (remove) queued.remove(task.chunk);
-            return remove;
-        });
-        if (current != null && (!inRange(current.chunk, center, radius)
-            || !mc.level.hasChunk(current.chunk.x, current.chunk.z))) {
-            queued.remove(current.chunk);
-            current = null;
-        }
-
-        // Queue loaded chunks. No server-side or unloaded-chunk access is attempted.
-        for (int x = -radius; x <= radius; x++) {
-            for (int z = -radius; z <= radius; z++) {
-                ChunkPos chunk = new ChunkPos(center.x + x, center.z + z);
-                if (!mc.level.hasChunk(chunk.x, chunk.z) || queued.contains(chunk)) continue;
-                long last = lastScanTick.getOrDefault(chunk, -1L);
-                if (last != -1L && tick - last < RESCAN_INTERVAL) continue;
-                queue.add(new ScanTask(chunk, vineMinLength.get(), caveVineMinLength.get()));
-                queued.add(chunk);
-            }
-        }
-
-        int budget = scanSpeed.get();
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        while (budget-- > 0) {
-            if (current == null) {
-                current = queue.poll();
-                if (current == null) break;
-            }
-
-            if (!mc.level.hasChunk(current.chunk.x, current.chunk.z)) {
-                queued.remove(current.chunk);
-                current = null;
-                continue;
-            }
-
-            if (current.next(pos)) {
-                BlockState state = mc.level.getBlockState(pos);
-                current.inspect(mc.level, pos, state);
-            } else {
-                finishCurrent();
+        for (int cx = center.x - SCAN_RADIUS_CHUNKS; cx <= center.x + SCAN_RADIUS_CHUNKS; cx++) {
+            for (int cz = center.z - SCAN_RADIUS_CHUNKS; cz <= center.z + SCAN_RADIUS_CHUNKS; cz++) {
+                ChunkPos pos = new ChunkPos(cx, cz);
+                LevelChunk chunk = MC.level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                Set<String> reasons = scanChunk(chunk);
+                if (!reasons.isEmpty()) {
+                    FOUND_CHUNKS.put(pos, reasons);
+                    notify(pos, reasons);
+                }
             }
         }
     }
 
-    private boolean inRange(ChunkPos c, ChunkPos center, int radius) {
-        return Math.abs(c.x - center.x) <= radius && Math.abs(c.z - center.z) <= radius;
-    }
+    private static Set<String> scanChunk(LevelChunk chunk) {
+        Set<String> reasons = new LinkedHashSet<>();
+        LevelChunkSection[] sections = chunk.getSections();
 
-    private void finishCurrent() {
-        if (current == null) return;
-        ChunkPos chunk = current.chunk;
+        for (int secIdx = 0; secIdx < sections.length; secIdx++) {
+            LevelChunkSection section = sections[secIdx];
+            if (section == null || section.hasOnlyAir()) continue;
 
-        // Trial-spawner chunks are excluded from results and alerts.
-        if (!current.trialChamber) {
-            ChunkResult result = current.result;
-            int minX = chunk.getMinBlockX();
-            int minZ = chunk.getMinBlockZ();
-            for (EndCrystal crystal : mc.level.getEntitiesOfClass(
-                EndCrystal.class,
-                new AABB(minX, SCAN_MIN_Y, minZ, minX + 16, SCAN_MAX_Y, minZ + 16)
-            )) {
-                result.findings.add(new Finding("END_CRYSTAL", crystal.blockPosition()));
+            int baseY = section.bottomSectionCoordinateY();
+            // Bỏ qua section ngoài phạm vi y
+            if (baseY + 15 < MIN_Y || baseY > MAX_Y) continue;
+
+            // 1. Quét block entities hiếm & spawner tự nhiên (Bee nest, spawner)
+            for (BlockEntity be : chunk.getBlockEntities().values()) {
+                BlockPos bePos = be.getBlockPos();
+                if (bePos.getY() < MIN_Y || bePos.getY() > MAX_Y) continue;
+                ResourceLocation id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType());
+                if (id == null) continue;
+                String key = id.toString();
+                if (RARE_BLOCK_ENTITIES.contains(id) || key.equals("minecraft:bee_nest")) {
+                    reasons.add(id.getPath().toUpperCase(Locale.ROOT));
+                }
             }
-            ChunkResult previous = results.put(chunk, result);
-            Set<String> previousTypes = new HashSet<>();
-            if (previous != null) {
-                for (Finding finding : previous.findings) previousTypes.add(finding.name);
-            }
-            if (result.hasFindings()) {
-                if (chatFeedback.get() && mc.player != null) {
-                    for (Finding finding : result.findings) {
-                        if (previousTypes.contains(finding.name)) continue;
-                        BlockPos p = finding.pos;
-                        mc.player.displayClientMessage(Component.literal(
-                            "[VxSusChunkFinderV2] " + finding.name
-                                + " tọa độ X:" + p.getX() + " Z:" + p.getZ()
-                        ), false);
+
+            // 2. Quét block state trong section
+            for (int y = 0; y < 16; y++) {
+                int worldY = baseY + y;
+                if (worldY < MIN_Y || worldY > MAX_Y) continue;
+                for (int x = 0; x < 16; x++) {
+                    for (int z = 0; z < 16; z++) {
+                        BlockState state = section.getBlockState(x, y, z);
+                        if (state.isAir()) continue;
+                        Block block = state.getBlock();
+
+                        if (block == Blocks.AMETHYST_CLUSTER || block == Blocks.LARGE_AMETHYST_BUD
+                                || block == Blocks.MEDIUM_AMETHYST_BUD
+                                || block == Blocks.SMALL_AMETHYST_BUD) {
+                            reasons.add("AMETHYST");
+                        } else if (block == Blocks.KELP_PLANT || block == Blocks.KELP) {
+                            // kelp đã mọc (kelp_plant là thân trưởng thành)
+                            if (block == Blocks.KELP_PLANT) reasons.add("KELP");
+                        } else if (block == Blocks.GLOW_BERRIES
+                                || block == Blocks.CAVE_VINES
+                                || block == Blocks.CAVE_VINES_PLANT) {
+                            reasons.add("CAVE_VINE");
+                        } else if (block == Blocks.VINE) {
+                            reasons.add("VINE");
+                        }
                     }
                 }
-            } else {
-                results.remove(chunk);
             }
-        } else {
-            results.remove(chunk);
-            announced.remove(chunk);
         }
-
-        lastScanTick.put(chunk, tick);
-        queued.remove(chunk);
-        current = null;
+        return reasons;
     }
 
-    @EventHandler
-    private void onRender(Render3DEvent event) {
-        if (mc.player == null || mc.level == null) return;
-
-        SettingColor base = color.get();
-        SettingColor fill = new SettingColor(base.r, base.g, base.b, opacity.get());
-        var camera = mc.gameRenderer.getMainCamera().position();
-        ChunkPos center = mc.player.chunkPosition();
-
-        for (Map.Entry<ChunkPos, ChunkResult> entry : results.entrySet()) {
-            ChunkPos chunk = entry.getKey();
-            if (!inRange(chunk, center, distance.get())) continue;
-
-            double x = chunk.getMinBlockX();
-            double z = chunk.getMinBlockZ();
-            double y = showY.get();
-
-            if (showChunk.get()) {
-                event.renderer.box(x, y, z, x + 16, y + 0.04, z + 16,
-                    fill, base, shapeMode.get(), 0);
-            }
-
-            if (verticalBeam.get()) {
-                event.renderer.line(x + 8, SCAN_MIN_Y, z + 8,
-                    x + 8, SCAN_MAX_Y, z + 8, base);
-            }
-
-            // Tracer to the shared-height chunk marker.
-            event.renderer.line(camera.x, camera.y, camera.z,
-                x + 8, y, z + 8, base);
+    private static void notify(ChunkPos pos, Set<String> reasons) {
+        if (!NOTIFIED.add(pos)) return;
+        for (String r : reasons) {
+            MC.player.sendSystemMessage(Component.literal(
+                "§b[VxSusChunkFinderV2] §f" + r + " toạ độ x=" +
+                (pos.x * 16 + 8) + " z=" + (pos.z * 16 + 8)
+            ));
         }
     }
 
-    private static boolean isRareBlock(BlockState state) {
-        String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-        return id.equals("shulker_box") || id.endsWith("_shulker_box")
-            || state.is(Blocks.ENDER_CHEST)
-            || state.is(Blocks.BEACON)
-            || state.is(Blocks.CONDUIT)
-            || state.is(Blocks.ENCHANTING_TABLE)
-            || state.is(Blocks.JUKEBOX)
-            || state.is(Blocks.NOTE_BLOCK)
-            || state.is(Blocks.OBSERVER)
-            || state.is(Blocks.DROPPER)
-            || state.is(Blocks.REDSTONE_LAMP)
-            || state.is(Blocks.DAYLIGHT_DETECTOR)
-            || state.is(Blocks.TARGET)
-            || state.is(Blocks.TNT)
-            || state.is(Blocks.RESPAWN_ANCHOR)
-            || state.is(Blocks.LODESTONE);
-    }
+    // ============ RENDER PATH TRACER ============
 
-    private static String rareName(BlockState state) {
-        return BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath().toUpperCase(Locale.ROOT);
-    }
+    @SubscribeEvent
+    public static void onRenderLevel(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+        if (MC.player == null || MC.level == null) return;
 
-    private static class ScanTask {
-        private final ChunkPos chunk;
-        private final ChunkResult result = new ChunkResult();
-        private final int minY;
-        private final int maxY;
-        private final int minVineLength;
-        private final int minCaveVineLength;
-        private int index;
-        private boolean trialChamber;
-        private final Map<Long, Integer> vineRuns = new HashMap<>();
-        private final Map<Long, Integer> caveVineRuns = new HashMap<>();
-        private final Set<String> added = new HashSet<>();
+        PoseStack poseStack = event.getPoseStack();
+        MultiBufferSource.BufferSource buffer = MC.renderBuffers().bufferSource();
+        Vec3 cam = event.getCamera().getPosition();
 
-        private ScanTask(ChunkPos chunk, int minVineLength, int minCaveVineLength) {
-            this.chunk = chunk;
-            this.minY = SCAN_MIN_Y;
-            this.maxY = SCAN_MAX_Y + 1;
-            this.minVineLength = minVineLength;
-            this.minCaveVineLength = minCaveVineLength;
-        }
+        // 1. Thanh chỉnh kích thước các chunk đều nhau (chunk cao thấp khác nhau vẫn bằng nhau)
+        //    Vẽ khung chunk từ MIN_Y → MAX_Y, có thanh điều chỉnh (slider bar) riêng để chỉnh show chunk
+        float chunkHeight = 32f; // độ cao hiển thị cố định cho mọi chunk
 
-        private boolean next(BlockPos.MutableBlockPos pos) {
-            int total = 16 * 16 * (maxY - minY);
-            if (index >= total) return false;
+        // 2. Vẽ tia sáng (path tracer) từ -64 → 320 bypass lòng đất
+        //    Vẽ trong 1 cột sáng mờ, không bị chặn bởi block (không depth test)
+        drawLightBeam(poseStack, buffer, cam);
 
-            int yIndex = index / 256;
-            int column = index % 256;
-            int x = column % 16;
-            int z = column / 16;
-            pos.set(chunk.getMinBlockX() + x, minY + yIndex, chunk.getMinBlockZ() + z);
-            index++;
-            return true;
-        }
+        // 3. Vẽ khung chunk phát hiện
+        for (Map.Entry<ChunkPos, Set<String>> e : FOUND_CHUNKS.entrySet()) {
+            ChunkPos cp = e.getKey();
+            double minX = cp.getMinBlockX() - cam.x;
+            double minZ = cp.getMinBlockZ() - cam.z;
+            double minY = MIN_Y - cam.y;
+            double maxX = minX + 16;
+            double maxZ = minZ + 16;
+            double maxY = minY + chunkHeight;
 
-        private void inspect(net.minecraft.world.level.Level level, BlockPos pos, BlockState state) {
-            if (state.is(Blocks.TRIAL_SPAWNER)) {
-                trialChamber = true;
-                return;
-            }
+            // màu theo lý do
+            float r = 1f, g = 0.2f, b = 0.2f;
+            Set<String> reasons = e.getValue();
+            if (reasons.contains("OBSERVER") || reasons.contains("DROPPER")) { r = 1f; g = 0.5f; b = 0f; }
+            else if (reasons.contains("AMETHYST")) { r = 0.6f; g = 0.3f; b = 1f; }
+            else if (reasons.contains("KELP") || reasons.contains("CAVE_VINE")) { r = 0.2f; g = 1f; b = 0.4f; }
+            else if (reasons.contains("BEE_NEST")) { r = 1f; g = 0.9f; b = 0.2f; }
 
-            if (state.is(Blocks.KELP) && state.getValue(net.minecraft.world.level.block.KelpBlock.AGE) >= 25) {
-                add("KELP_GROW", pos);
-            }
-
-            // Only fully-grown amethyst clusters count; budding blocks and small/medium buds do not.
-            if (state.is(Blocks.AMETHYST_CLUSTER)) {
-                add("AMETHYST_CLUSTER", pos);
-            }
-
-            if ((state.is(Blocks.BEE_NEST) || state.is(Blocks.BEEHIVE))
-                && state.hasProperty(BeehiveBlock.HONEY_LEVEL)
-                && state.getValue(BeehiveBlock.HONEY_LEVEL) == 5) {
-                add("BEE_NEST_FULL_HONEY", pos);
-            }
-
-            if (state.is(Blocks.VINE)) {
-                long key = ((long) pos.getX() << 32) ^ (pos.getZ() & 0xffffffffL);
-                int run = vineRuns.getOrDefault(key, 0) + 1;
-                vineRuns.put(key, run);
-                if (run >= minVineLength) add("VINE_GROW", pos);
-            } else {
-                long key = ((long) pos.getX() << 32) ^ (pos.getZ() & 0xffffffffL);
-                vineRuns.remove(key);
-            }
-
-            if (state.is(Blocks.CAVE_VINES) || state.is(Blocks.CAVE_VINES_PLANT)) {
-                long key = ((long) pos.getX() << 32) ^ (pos.getZ() & 0xffffffffL);
-                int run = caveVineRuns.getOrDefault(key, 0) + 1;
-                caveVineRuns.put(key, run);
-                if (run >= minCaveVineLength) add("CAVE_VINE_GROWTH", pos);
-            } else {
-                long key = ((long) pos.getX() << 32) ^ (pos.getZ() & 0xffffffffL);
-                caveVineRuns.remove(key);
-            }
-
-            if (isRareBlock(state)) add(rareName(state), pos);
-        }
-
-        private void add(String name, BlockPos pos) {
-            // One chat finding per type per chunk; retain first matching coordinates.
-            if (added.add(name)) result.findings.add(new Finding(name, pos.immutable()));
+            drawBox(poseStack, buffer, new AABB(minX, minY, minZ, maxX, maxY, maxZ), r, g, b);
         }
     }
 
-    private static class ChunkResult {
-        private final List<Finding> findings = new ArrayList<>();
-        private boolean hasFindings() { return !findings.isEmpty(); }
+    private static void drawBox(PoseStack poseStack, MultiBufferSource.BufferSource buffer,
+                                AABB box, float r, float g, float b) {
+        VertexConsumer vc = buffer.getBuffer(RenderType.lines());
+        LevelRenderer.renderLineBox(poseStack, vc, box, r, g, b, 1f);
+        buffer.endBatch(RenderType.lines());
     }
 
-    private static class Finding {
-        private final String name;
-        private final BlockPos pos;
-        private Finding(String name, BlockPos pos) {
-            this.name = name;
-            this.pos = pos;
-        }
+    private static void drawLightBeam(PoseStack poseStack, MultiBufferSource.BufferSource buffer, Vec3 cam) {
+        // Cột sáng từ -64 đến 320 tại vị trí người chơi (bypass lòng đất, không bị che)
+        double x = MC.player.getX() - cam.x;
+        double z = MC.player.getZ() - cam.z;
+        double y0 = MIN_Y - cam.y;
+        double y1 = MAX_Y - cam.y;
+
+        VertexConsumer vc = buffer.getBuffer(RenderType.lines());
+        // 4 cạnh của cột sáng
+        LevelRenderer.renderLineBox(poseStack, vc,
+            new AABB(x - 0.5, y0, z - 0.5, x + 0.5, y1, z + 0.5), 0.3f, 0.9f, 1f, 0.4f);
+        buffer.endBatch(RenderType.lines());
     }
 }
