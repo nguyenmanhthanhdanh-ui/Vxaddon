@@ -1,11 +1,14 @@
 package com.vxaddon.addon.modules;
 
 import com.vxaddon.addon.VxAddon;
+import meteordevelopment.meteorclient.events.render.Render2DEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
+import meteordevelopment.meteorclient.renderer.text.TextRenderer;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.utils.render.NametagUtils;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.core.BlockPos;
@@ -18,6 +21,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.chunk.LevelChunk;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import org.joml.Vector3d;
 
 public class SusChunkFinder extends Module {
 
@@ -549,8 +553,8 @@ public class SusChunkFinder extends Module {
 
     // ==================== RENDER ====================
 
-    @Override
-    public void onRender3D(Render3DEvent event) {
+    @EventHandler
+    private void onRender3D(Render3DEvent event) {
         if (!renderChunks.get() && !renderTracers.get() && !renderDebugChunks.get()) return;
         if (mc.player == null) return;
 
@@ -591,12 +595,44 @@ public class SusChunkFinder extends Module {
             renderChunkFill.get() ? fillColor : new SettingColor(0, 0, 0, 0),
             boxColor, renderChunkFill.get() ? ShapeMode.Both : ShapeMode.Lines, 0);
 
-        if (renderText.get()) {
+    }
+
+    @EventHandler
+    private void onRender2D(Render2DEvent event) {
+        if (!renderText.get() || mc.player == null || detections.isEmpty()) return;
+
+        TextRenderer text = TextRenderer.get();
+        Vector3d pos = new Vector3d();
+
+        for (Map.Entry<ChunkPos, Detection> entry : detections.entrySet()) {
+            ChunkPos chunkPos = entry.getKey();
+            Detection detection = entry.getValue();
+            if (detection.isEmpty()) continue;
+
             String label = buildSummary(detection);
-            if (!label.isEmpty()) {
-                event.renderer.text(label, (minX + maxX) / 2.0, y + 1.0, (minZ + maxZ) / 2.0,
-                    boxColor, 1.0, true, false);
-            }
+            if (label.isEmpty()) continue;
+
+            int color = getDetectionColor(detection);
+            SettingColor textColor = new SettingColor(
+                (color >> 16) & 255,
+                (color >> 8) & 255,
+                color & 255,
+                255
+            );
+
+            pos.set(
+                chunkPos.getMinBlockX() + 8.0,
+                mc.player.getY() + 0.5,
+                chunkPos.getMinBlockZ() + 8.0
+            );
+
+            if (!NametagUtils.to2D(pos, 1.0)) continue;
+
+            NametagUtils.begin(pos, event.drawContext);
+            text.beginBig();
+            text.render(label, -text.getWidth(label, true) / 2.0, 0, textColor, true);
+            text.end();
+            NametagUtils.end(event.drawContext);
         }
     }
 
@@ -715,8 +751,8 @@ public class SusChunkFinder extends Module {
 
             int minX = chunkPos.getMinBlockX();
             int minZ = chunkPos.getMinBlockZ();
-            int minY = module.mc.level.getMinBuildHeight();
-            int maxY = module.mc.level.getMaxBuildHeight();
+            int minY = module.mc.level.getMinY();
+            int maxY = module.mc.level.getMaxY();
 
             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
             for (int x = 0; x < 16; x++) {
