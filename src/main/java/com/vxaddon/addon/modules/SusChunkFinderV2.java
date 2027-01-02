@@ -377,7 +377,7 @@ public class SusChunkFinderV2 extends Module {
                 }
                 if (hasNewFinding && bypassSoundFeedback.get() && mc.level != null && mc.player != null) {
                     mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                        SoundEvents.NOTE_BLOCK_PLING, SoundSource.MASTER, 1.0f, 1.2f, false);
+                        SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 1.0f, 1.2f, false);
                 }
             } else {
                 bypassResults.remove(chunk);
@@ -431,7 +431,7 @@ private boolean inRange(ChunkPos c, ChunkPos center, int radius) {
                 }
                 if (hasNewFinding && soundFeedback.get() && mc.level != null && mc.player != null) {
                     mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                        SoundEvents.NOTE_BLOCK_PLING, SoundSource.MASTER, 1.0f, 1.0f, false);
+                        SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 1.0f, 1.0f, false);
                 }
             } else {
                 results.remove(chunk);
