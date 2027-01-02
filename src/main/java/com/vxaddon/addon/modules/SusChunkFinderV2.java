@@ -308,7 +308,7 @@ public class SusChunkFinderV2 extends Module {
                 if (bypassQueued.contains(chunk)) continue;
                 long last = bypassLastScanTick.getOrDefault(chunk, -1L);
                 if (last != -1L && tick - last < RESCAN_INTERVAL) continue;
-                bypassQueue.add(new BypassScanTask(chunk, vineMinLength.get(), caveVineMinLength.get(), 0)
+                bypassQueue.add(new BypassScanTask(chunk, vineMinLength.get(), caveVineMinLength.get(), getBypassTopY()));
                 bypassQueued.add(chunk);
             }
         }
@@ -378,7 +378,7 @@ public class SusChunkFinderV2 extends Module {
                 }
                 if (hasNewFinding && bypassSoundFeedback.get() && mc.level != null && mc.player != null) {
                     mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                        SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 1.0f, 1.2f, false
+                        SoundEvents.NOTE_BLOCK_PLING, SoundSource.MASTER, 1.0f, 1.2f, false);
                 }
             } else {
                 bypassResults.remove(chunk);
@@ -444,7 +444,7 @@ public class SusChunkFinderV2 extends Module {
                 }
                 if (hasNewFinding && soundFeedback.get() && mc.level != null && mc.player != null) {
                     mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                        SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 1.0f, 1.0f, false);
+                        SoundEvents.NOTE_BLOCK_PLING, SoundSource.MASTER, 1.0f, 1.0f, false);
                 }
             } else {
                 results.remove(chunk);
