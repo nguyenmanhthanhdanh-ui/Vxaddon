@@ -348,9 +348,10 @@ public class SusChunkFinderV2 extends Module {
             // Check for end crystals in bypass Y range
             int minX = chunk.getMinBlockX();
             int minZ = chunk.getMinBlockZ();
+            int bypassTopY = getBypassTopY();
             for (EndCrystal crystal : mc.level.getEntitiesOfClass(
                 EndCrystal.class,
-                new AABB(minX, BYPASS_MIN_Y, minZ, minX + 16, BYPASS_MAX_Y, minZ + 16)
+                new AABB(minX, BYPASS_MIN_Y, minZ, minX + 16, bypassTopY, minZ + 16)
             )) {
                 result.findings.add(new Finding("END_CRYSTAL", crystal.blockPosition()));
             }
@@ -377,7 +378,7 @@ public class SusChunkFinderV2 extends Module {
                 }
                 if (hasNewFinding && bypassSoundFeedback.get() && mc.level != null && mc.player != null) {
                     mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                        SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 1.0f, 1.2f, false);
+                        SoundEvents.NOTE_BLOCK_PLING, SoundSource.MASTER, 1.0f, 1.2f, false);
                 }
             } else {
                 bypassResults.remove(chunk);
@@ -392,7 +393,19 @@ public class SusChunkFinderV2 extends Module {
         bypassCurrent = null;
     }
 
-private boolean inRange(ChunkPos c, ChunkPos center, int radius) {
+    // ===================== BYPASS TOP Y (dynamic) =====================
+    /**
+     * Trên của vùng quét bypass.
+     * Người chơi ở y ≥ 64 → quét xuyên lòng đất từ tầng người chơi xuống -64,
+     * bao trùm cả vùng anti-freecam/anti-ESP KingMC (Y ≤ 15) nên không cần xuống dưới Y15.
+     * Nếu người chơi ở thấp hơn Y15 → ít nhất vẫn quét tới BYPASS_MAX_Y (15).
+     */
+    private int getBypassTopY() {
+        int playerY = (mc.player != null) ? (int) Math.floor(mc.player.getY()) : BYPASS_MAX_Y;
+        return Math.max(playerY, BYPASS_MAX_Y);
+    }
+
+    private boolean inRange(ChunkPos c, ChunkPos center, int radius) {
         return Math.abs(c.x - center.x) <= radius && Math.abs(c.z - center.z) <= radius;
     }
 
@@ -431,7 +444,7 @@ private boolean inRange(ChunkPos c, ChunkPos center, int radius) {
                 }
                 if (hasNewFinding && soundFeedback.get() && mc.level != null && mc.player != null) {
                     mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                        SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 1.0f, 1.0f, false);
+                        SoundEvents.NOTE_BLOCK_PLING, SoundSource.MASTER, 1.0f, 1.0f, false);
                 }
             } else {
                 results.remove(chunk);
@@ -483,6 +496,7 @@ private boolean inRange(ChunkPos c, ChunkPos center, int radius) {
             SettingColor bColor = bypassColor.get();
             SettingColor bFill = new SettingColor(bColor.r, bColor.g, bColor.b, bypassOpacity.get());
             int bypassY = BYPASS_MIN_Y; // render at bottom of bypass range
+            int bypassTopY = getBypassTopY(); // upper bound = max(player Y, 15)
 
             for (Map.Entry<ChunkPos, ChunkResult> entry : bypassResults.entrySet()) {
                 ChunkPos chunk = entry.getKey();
@@ -497,13 +511,13 @@ private boolean inRange(ChunkPos c, ChunkPos center, int radius) {
                         bFill, bColor, shapeMode.get(), 0);
                 }
 
-                // Bypass beam — only from BYPASS_MIN_Y to BYPASS_MAX_Y (Y15 KingMC limit)
+                // Bypass beam — from BYPASS_MIN_Y to current bypass top (player Y or 15)
                 event.renderer.line(x + 8, BYPASS_MIN_Y, z + 8,
-                    x + 8, BYPASS_MAX_Y, z + 8, bColor);
+                    x + 8, bypassTopY, z + 8, bColor);
 
-                // Dashed-style indicator line at Y15 cutoff (visual boundary marker)
-                event.renderer.line(x + 8, BYPASS_MAX_Y, z + 8,
-                    x + 8, BYPASS_MAX_Y + 1, z + 8, bColor);
+                // Indicator line at bypass top (visual boundary marker)
+                event.renderer.line(x + 8, bypassTopY, z + 8,
+                    x + 8, bypassTopY + 1, z + 8, bColor);
             }
         }
     }
@@ -616,9 +630,9 @@ private boolean inRange(ChunkPos c, ChunkPos center, int radius) {
 
     // ===================== BYPASS SCAN TASK (NEW) =====================
     /**
-     * Scans only the underground range BYPASS_MIN_Y (-64) to BYPASS_MAX_Y (15),
-     * bypassing KingMC anti-freecam/anti-ESP restrictions at Y15+.
-     * Logic is identical to normal ScanTask but with restricted Y bounds.
+     * Scans the underground range from dynamic top (player Y ≥ 64, or 15 minimum)
+     * down to BYPASS_MIN_Y (-64), bypassing KingMC anti-freecam/anti-ESP restrictions
+     * at Y15+. Logic identical to normal ScanTask but with a taller Y bound.
      */
     private static class BypassScanTask {
         private final ChunkPos chunk;
@@ -633,10 +647,11 @@ private boolean inRange(ChunkPos c, ChunkPos center, int radius) {
         private final Map<Long, Integer> caveVineRuns = new HashMap<>();
         private final Set<String> added = new HashSet<>();
 
-        private BypassScanTask(ChunkPos chunk, int minVineLength, int minCaveVineLength) {
+        private BypassScanTask(ChunkPos chunk, int minVineLength, int minCaveVineLength, int topY) {
             this.chunk = chunk;
-            this.minY = BYPASS_MIN_Y;          // -64
-            this.maxY = BYPASS_MAX_Y + 1;      // 16 (exclusive)
+            this.minY = BYPASS_MIN_Y;   // -64
+            // topY inclusive → maxY exclusive
+            this.maxY = Math.max(topY, BYPASS_MAX_Y) + 1;
             this.minVineLength = minVineLength;
             this.minCaveVineLength = minCaveVineLength;
         }

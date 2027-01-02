@@ -358,18 +358,21 @@ public class SusChunkFinder extends Module {
             if (chunk == null) continue;
 
             ScanTask task = new ScanTask(next, chunk, this);
-            if (task.anySuspicious()) {
-                detections.put(next, task.detection());
+            Detection growth = growthOnly(task.detection());
+            if (!growth.isEmpty()) {
+                detections.put(next, growth);
                 long now = System.currentTimeMillis();
                 Long lastAlert = alertTimes.get(next);
                 if (lastAlert == null || now - lastAlert >= alertCooldown.get()) {
                     alertTimes.put(next, now);
-                    sendFeedback(next, task.detection());
+                    sendFeedback(next, growth);
                 }
+            } else {
+                detections.remove(next);
             }
 
-            // >>> BYPASS SCAN — chạy sau khi chunk thường đã quét xong
-            Detection bypass = bypassScanChunk(next, chunk);
+            // Bypass cũng phải qua bộ lọc tăng trưởng, không được tự tạo Show Chunk từ block thường.
+            Detection bypass = growthOnly(bypassScanChunk(next, chunk));
             if (!bypass.isEmpty()) {
                 Detection merged = detections.get(next);
                 if (merged == null) {
@@ -385,19 +388,25 @@ public class SusChunkFinder extends Module {
     // ==================== BYPASS SCAN (KingMC, Y -64 → Y15) ====================
 
     /**
-     * Quét bypass vùng Y -64 → Y15 (dưới lớp anti-freecam/anti-ESP của KingMC).
-     * Không thêm setting, không đổi phương thức quét — chỉ bổ sung pass quét này.
+     * Quét bypass xuyên lòng đất từ vị trí người chơi (y ≥ 64) xuống tới Y -64.
+     * Bao trùm cả vùng anti-freecam/anti-ESP của KingMC (Y ≤ 15), nên không cần
+     * phải xuống dưới Y15 mới quét được.
+     * Không thêm setting, không đổi phương thức quét — chỉ mở rộng phạm vi.
      */
     private Detection bypassScanChunk(ChunkPos chunkPos, LevelChunk chunk) {
         Detection out = new Detection();
-        if (chunk == null || mc.level == null) return out;
+        if (chunk == null || mc.level == null || mc.player == null) return out;
 
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
 
-        // Giới hạn theo vùng bypass KingMC: [-64, 15]
+        // Xuyên lòng đất: quét từ tầng người chơi (y64+) thẳng xuống -64.
+        // Nếu người chơi ở thấp hơn thì lấy luôn vị trí người chơi làm mốc trên.
+        int playerY = (int) Math.floor(mc.player.getY());
+        int topY = Math.max(playerY, BYPASS_MAX_Y);
+
         int loY = Math.max(BYPASS_MIN_Y, mc.level.getMinY());
-        int hiY = Math.min(BYPASS_MAX_Y, mc.level.getMaxY() - 1);
+        int hiY = Math.min(topY, mc.level.getMaxY() - 1);
 
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
@@ -424,21 +433,9 @@ public class SusChunkFinder extends Module {
                         if (age >= kelpMinAge.get()) out.add(new Found("Kelp (grown)", pos.immutable()));
                         continue;
                     }
-                    if (block == Blocks.KELP_PLANT) {
-                        out.add(new Found("Kelp (grown)", pos.immutable()));
-                        continue;
-                    }
-
                     // Amethyst cluster (dưới Y0 hay bị ẩn)
                     if (block instanceof AmethystClusterBlock) {
                         out.add(new Found("Amethyst Cluster", pos.immutable()));
-                    }
-
-                    // Vine / Cave Vine (chuỗi dọc đủ dài sẽ được gộp lại ở ScanTask chính)
-                    if (block == Blocks.VINE
-                            || block instanceof CaveVinesBlock
-                            || block instanceof CaveVinesPlantBlock) {
-                        out.add(new Found("Vine", pos.immutable()));
                     }
 
                     // Enum SusBlock
@@ -511,11 +508,6 @@ public class SusChunkFinder extends Module {
                         }
                         continue;
                     }
-                    if (block == Blocks.KELP_PLANT) {
-                        deepDetection.add(new Found("Kelp (grown)", pos));
-                        continue;
-                    }
-
                     if (block == Blocks.VINE) {
                         int n = vineRun.getOrDefault(colKey, 0) + 1;
                         vineRun.put(colKey, n);
@@ -545,33 +537,61 @@ public class SusChunkFinder extends Module {
         if (maxVine >= minVineColumn.get()) deepDetection.add(new Found("Vine", center));
         if (maxCaveVine >= minCaveVineColumn.get()) deepDetection.add(new Found("Cave Vine", center));
 
-        if (!deepDetection.isEmpty()) {
-            detections.put(playerChunk, deepDetection);
-            sendFeedback(playerChunk, deepDetection);
+        Detection growth = growthOnly(deepDetection);
+        if (!growth.isEmpty()) {
+            detections.put(playerChunk, growth);
+            sendFeedback(playerChunk, growth);
         }
     }
 
     // ==================== FEEDBACK ====================
 
     private void sendFeedback(ChunkPos chunkPos, Detection detection) {
-        if (!alertedChunks.add(chunkPos)) return;
-
-        String summary = buildSummary(detection);
+        String summary = buildGrowthSummary(detection);
         if (summary.isEmpty()) return;
+        if (!alertedChunks.add(chunkPos)) return;
 
         if (soundFeedback.get() && mc.level != null && mc.player != null) {
             mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                    SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 1.0f, 1.0f, false);
+                    SoundEvents.NOTE_BLOCK_PLING, SoundSource.MASTER, 1.0f, 1.0f, false);
         }
 
         if (!chatFeedback.get()) return;
-        BlockPos firstPos = detection.firstPosition();
-        String msg = "§b[VxSusChunkFinderV2] §f" + summary
+        String msg = "§b[SusChunkFinder] §f" + summary
                 + " §7toạ độ §f" + chunkPos.getMinBlockX() + " , " + chunkPos.getMinBlockZ();
-        if (firstPos != null) {
-            msg += " §8(ch=" + firstPos.getX() + ", " + firstPos.getZ() + ")";
-        }
         info(msg);
+    }
+
+    // Chat chỉ báo các dấu hiệu phát triển đã đạt ngưỡng, không báo block thường được quét thấy.
+    private String buildGrowthSummary(Detection detection) {
+        LinkedHashSet<String> names = new LinkedHashSet<>();
+        for (Found f : detection.foundList()) {
+            String name = f.name;
+            if (name.equals("Kelp (grown)")
+                    || name.startsWith("Vine (len ")
+                    || name.startsWith("Cave Vine (len ")
+                    || name.equals("Bee Nest (full)")) {
+                names.add(name);
+            }
+        }
+        return String.join(", ", names);
+    }
+
+    // Chỉ giữ dấu hiệu phát triển đã đạt ngưỡng; block định vị thông thường không được vẽ Show Chunk.
+    private Detection growthOnly(Detection source) {
+        Detection result = new Detection();
+        if (source == null) return result;
+
+        for (Found f : source.foundList()) {
+            String name = f.name;
+            if (name.equals("Kelp (grown)")
+                    || name.startsWith("Vine (len ")
+                    || name.startsWith("Cave Vine (len ")
+                    || name.equals("Bee Nest (full)")) {
+                result.add(f);
+            }
+        }
+        return result;
     }
 
     private String buildSummary(Detection detection) {
@@ -784,13 +804,6 @@ public class SusChunkFinder extends Module {
                             caveVineRunByCol.put(colKey, 0);
                             continue;
                         }
-                        if (block == Blocks.KELP_PLANT) {
-                            detection.add(new Found("Kelp (grown)", pos.immutable()));
-                            vineRunByCol.put(colKey, 0);
-                            caveVineRunByCol.put(colKey, 0);
-                            continue;
-                        }
-
                         if (block == Blocks.VINE) {
                             int n = vineRunByCol.get(colKey) + 1;
                             vineRunByCol.put(colKey, n);
