@@ -561,7 +561,7 @@ public class SusChunkFinder extends Module {
 
         if (soundFeedback.get() && mc.level != null && mc.player != null) {
             mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                    SoundEvents.NOTE_BLOCK_PLING, SoundSource.MASTER, 1.0f, 1.0f, false);
+                    SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 1.0f, 1.0f, false);
         }
 
         if (!chatFeedback.get()) return;
