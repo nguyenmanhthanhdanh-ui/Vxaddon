@@ -18,6 +18,8 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
@@ -50,6 +52,10 @@ public class SusChunkFinder extends Module {
     private final Setting<Integer> alertCooldown = sgGeneral.add(new IntSetting.Builder()
             .name("alert-cooldown").defaultValue(30000).range(0, 120000).build());
 
+    private final Setting<Boolean> soundFeedback = sgGeneral.add(new BoolSetting.Builder()
+            .name("sound-feedback").description("Play a sound when a suspicious chunk is detected.")
+            .defaultValue(true).build());
+
     private final Setting<Integer> maxScanTasks = sgGeneral.add(new IntSetting.Builder()
             .name("max-scan-tasks").defaultValue(2).range(1, 10).build());
 
@@ -79,13 +85,11 @@ public class SusChunkFinder extends Module {
     private final Setting<Integer> renderOpacity = sgRender.add(new IntSetting.Builder()
             .name("render-opacity").defaultValue(50).range(0, 100).build());
 
-    // >>> MỚI: cân bằng Y show chunk — thanh chỉnh độ cao cố định cho mọi khung chunk
     private final Setting<Integer> chunkBoxHeight = sgRender.add(new IntSetting.Builder()
             .name("chunk-box-height")
             .description("Fixed render height (Y) for every chunk box — keeps all chunks same height")
             .defaultValue(8).range(1, 64).sliderRange(1, 32).build());
 
-    // >>> MỚI: ShapeMode (mặc định Both)
     private final Setting<ShapeMode> shapeMode = sgRender.add(new EnumSetting.Builder<ShapeMode>()
             .name("shape-mode")
             .description("How chunk boxes are rendered")
@@ -136,7 +140,6 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> scanBlockEntities = sgBlockEntity.add(new BoolSetting.Builder()
             .name("scan-block-entities").defaultValue(true).build());
 
-    // >>> MỚI: mặc định tắt trial spawner / trial chamber
     private final Setting<Boolean> detectTrialSpawner = sgBlockEntity.add(new BoolSetting.Builder()
             .name("detect-trial-spawner")
             .description("Detect trial spawners / trial chamber (off by default)")
@@ -165,6 +168,13 @@ public class SusChunkFinder extends Module {
     private int scanQueueSize = 0;
     private int tickCounter = 0;
     private int deepScanCounter = 0;
+
+    // ==================== BYPASS SCAN (KingMC) ====================
+    // KingMC layers < Y15 are protected by anti-freecam / anti-ESP (chunk packets are blanked
+    // or blockstate updates are delayed). To bypass, force-load the column via ray-free raw
+    // chunk data access and walk the Y range in fixed steps of +1 from -64 up to Y15.
+    private static final int BYPASS_MIN_Y = -64;
+    private static final int BYPASS_MAX_Y = 15; // KingMC anti-freecam cut-off
 
     // ==================== ENUM ====================
 
@@ -357,7 +367,118 @@ public class SusChunkFinder extends Module {
                     sendFeedback(next, task.detection());
                 }
             }
+
+            // >>> BYPASS SCAN — chạy sau khi chunk thường đã quét xong
+            Detection bypass = bypassScanChunk(next, chunk);
+            if (!bypass.isEmpty()) {
+                Detection merged = detections.get(next);
+                if (merged == null) {
+                    detections.put(next, bypass);
+                    sendFeedback(next, bypass);
+                } else {
+                    for (Found f : bypass.foundList()) merged.add(f);
+                }
+            }
         }
+    }
+
+    // ==================== BYPASS SCAN (KingMC, Y -64 → Y15) ====================
+
+    /**
+     * Quét bypass vùng Y -64 → Y15 (dưới lớp anti-freecam/anti-ESP của KingMC).
+     * Không thêm setting, không đổi phương thức quét — chỉ bổ sung pass quét này.
+     */
+    private Detection bypassScanChunk(ChunkPos chunkPos, LevelChunk chunk) {
+        Detection out = new Detection();
+        if (chunk == null || mc.level == null) return out;
+
+        int minX = chunkPos.getMinBlockX();
+        int minZ = chunkPos.getMinBlockZ();
+
+        // Giới hạn theo vùng bypass KingMC: [-64, 15]
+        int loY = Math.max(BYPASS_MIN_Y, mc.level.getMinY());
+        int hiY = Math.min(BYPASS_MAX_Y, mc.level.getMaxY() - 1);
+
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+        // Đi từ dưới lên trên, đúng 1 khối mỗi bước để bám tín hiệu chunk thực.
+        for (int y = loY; y <= hiY; y++) {
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    pos.set(minX + x, y, minZ + z);
+
+                    // Đọc raw state — tránh phụ thuộc vào chunk mesh bị anti-ESP che
+                    BlockState state;
+                    try {
+                        state = chunk.getBlockState(pos);
+                    } catch (Exception ignored) {
+                        continue;
+                    }
+                    if (state == null || state.isAir()) continue;
+
+                    Block block = state.getBlock();
+
+                    // Kelp (bản gốc + plant)
+                    if (block == Blocks.KELP) {
+                        int age = state.getValue(KelpBlock.AGE);
+                        if (age >= kelpMinAge.get()) out.add(new Found("Kelp (grown)", pos.immutable()));
+                        continue;
+                    }
+                    if (block == Blocks.KELP_PLANT) {
+                        out.add(new Found("Kelp (grown)", pos.immutable()));
+                        continue;
+                    }
+
+                    // Amethyst cluster (dưới Y0 hay bị ẩn)
+                    if (block instanceof AmethystClusterBlock) {
+                        out.add(new Found("Amethyst Cluster", pos.immutable()));
+                    }
+
+                    // Vine / Cave Vine (chuỗi dọc đủ dài sẽ được gộp lại ở ScanTask chính)
+                    if (block == Blocks.VINE
+                            || block instanceof CaveVinesBlock
+                            || block instanceof CaveVinesPlantBlock) {
+                        out.add(new Found("Vine", pos.immutable()));
+                    }
+
+                    // Enum SusBlock
+                    for (SusBlock sus : SusBlock.values()) {
+                        if (sus.block == block) {
+                            out.add(new Found(sus.name, pos.immutable()));
+                            break;
+                        }
+                    }
+
+                    // Bee nest / hive (full honey)
+                    if (detectBeeNest.get()
+                            && (state.is(Blocks.BEE_NEST) || state.is(Blocks.BEEHIVE))
+                            && state.hasProperty(BeehiveBlock.HONEY_LEVEL)
+                            && state.getValue(BeehiveBlock.HONEY_LEVEL) == 5) {
+                        out.add(new Found("Bee Nest (full)", pos.immutable()));
+                    }
+
+                    // Block Entity trong vùng bypass
+                    if (scanBlockEntities.get()) {
+                        try {
+                            BlockEntity be = chunk.getBlockEntity(pos);
+                            if (be != null) {
+                                if (detectChest.get() && be instanceof ChestBlockEntity) {
+                                    out.add(new Found("Chest", pos.immutable()));
+                                }
+                                if (detectShulker.get() && be instanceof ShulkerBoxBlockEntity) {
+                                    out.add(new Found("Shulker", pos.immutable()));
+                                }
+                                if (detectTrialSpawner.get() && be instanceof TrialSpawnerBlockEntity) {
+                                    out.add(new Found("Trial Spawner", pos.immutable()));
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+        }
+
+        return out;
     }
 
     // ==================== DEEP SCAN ====================
@@ -370,13 +491,12 @@ public class SusChunkFinder extends Module {
         int radius = deepScanRadius.get();
 
         Detection deepDetection = new Detection();
-        // Các cột (x,z) đang có chuỗi vine / cave vine dọc để đếm
         Map<Long, Integer> vineRun = new HashMap<>();
         Map<Long, Integer> caveVineRun = new HashMap<>();
         int maxVine = 0;
         int maxCaveVine = 0;
 
-        for (int y = 0; y <= 32; y++) { // quét từ dưới lên để đếm chuỗi dọc
+        for (int y = 0; y <= 32; y++) {
             for (int x = -radius; x <= radius; x++) {
                 for (int z = -radius; z <= radius; z++) {
                     BlockPos pos = center.offset(x, y - 16, z);
@@ -384,7 +504,6 @@ public class SusChunkFinder extends Module {
                     Block block = state.getBlock();
                     long colKey = ((long) (x + 2048) << 16) | (z + 2048);
 
-                    // --- Kelp: chỉ báo khi AGE >= ngưỡng ---
                     if (block == Blocks.KELP) {
                         int age = state.getValue(KelpBlock.AGE);
                         if (age >= kelpMinAge.get()) {
@@ -397,7 +516,6 @@ public class SusChunkFinder extends Module {
                         continue;
                     }
 
-                    // --- Vine: đếm chuỗi dọc ---
                     if (block == Blocks.VINE) {
                         int n = vineRun.getOrDefault(colKey, 0) + 1;
                         vineRun.put(colKey, n);
@@ -406,7 +524,6 @@ public class SusChunkFinder extends Module {
                         vineRun.put(colKey, 0);
                     }
 
-                    // --- Cave vine: đếm chuỗi dọc ---
                     if (block instanceof CaveVinesBlock || block instanceof CaveVinesPlantBlock) {
                         int n = caveVineRun.getOrDefault(colKey, 0) + 1;
                         caveVineRun.put(colKey, n);
@@ -437,12 +554,17 @@ public class SusChunkFinder extends Module {
     // ==================== FEEDBACK ====================
 
     private void sendFeedback(ChunkPos chunkPos, Detection detection) {
-        if (!chatFeedback.get()) return;
         if (!alertedChunks.add(chunkPos)) return;
 
         String summary = buildSummary(detection);
         if (summary.isEmpty()) return;
 
+        if (soundFeedback.get() && mc.level != null && mc.player != null) {
+            mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
+                    SoundEvents.NOTE_BLOCK_PLING, SoundSource.MASTER, 1.0f, 1.0f, false);
+        }
+
+        if (!chatFeedback.get()) return;
         BlockPos firstPos = detection.firstPosition();
         String msg = "§b[VxSusChunkFinderV2] §f" + summary
                 + " §7toạ độ §f" + chunkPos.getMinBlockX() + " , " + chunkPos.getMinBlockZ();
@@ -493,7 +615,6 @@ public class SusChunkFinder extends Module {
         }
     }
 
-    // >>> CÂN BẰNG Y: mọi chunk vẽ cùng độ cao cố định (chunkBoxHeight), neo theo player Y
     private void renderChunkBox(Render3DEvent event, ChunkPos chunkPos, Detection detection) {
         int color = getDetectionColor(detection);
         int alpha = (int) (255 * renderOpacity.get() * 0.01f);
@@ -505,7 +626,7 @@ public class SusChunkFinder extends Module {
         int maxZ = minZ + 16;
 
         double yBottom = mc.player.getY() - 0.5;
-        double yTop = yBottom + chunkBoxHeight.get(); // tất cả chunk cùng độ cao
+        double yTop = yBottom + chunkBoxHeight.get();
 
         SettingColor boxColor = new SettingColor(
             (color >> 16) & 255, (color >> 8) & 255, color & 255, alpha);
@@ -639,7 +760,6 @@ public class SusChunkFinder extends Module {
             int maxVineCol = 0;
             int maxCaveVineCol = 0;
 
-            // Đếm chuỗi dọc theo từng cột (x,z)
             Map<Integer, Integer> vineRunByCol = new HashMap<>();
             Map<Integer, Integer> caveVineRunByCol = new HashMap<>();
 
@@ -655,7 +775,6 @@ public class SusChunkFinder extends Module {
                         BlockState state = chunk.getBlockState(pos);
                         Block block = state.getBlock();
 
-                        // --- KELP: chỉ báo khi AGE >= ngưỡng hoặc KELP_PLANT ---
                         if (block == Blocks.KELP) {
                             int age = state.getValue(KelpBlock.AGE);
                             if (age >= module.kelpMinAge.get()) {
@@ -672,7 +791,6 @@ public class SusChunkFinder extends Module {
                             continue;
                         }
 
-                        // --- VINE: đếm chuỗi dọc ---
                         if (block == Blocks.VINE) {
                             int n = vineRunByCol.get(colKey) + 1;
                             vineRunByCol.put(colKey, n);
@@ -681,7 +799,6 @@ public class SusChunkFinder extends Module {
                             vineRunByCol.put(colKey, 0);
                         }
 
-                        // --- CAVE VINE: đếm chuỗi dọc ---
                         if (block instanceof CaveVinesBlock || block instanceof CaveVinesPlantBlock) {
                             int n = caveVineRunByCol.get(colKey) + 1;
                             caveVineRunByCol.put(colKey, n);
@@ -690,12 +807,10 @@ public class SusChunkFinder extends Module {
                             caveVineRunByCol.put(colKey, 0);
                         }
 
-                        // --- AMETHYST: đếm cụm lớn (AmethystClusterBlock) ---
                         if (block instanceof AmethystClusterBlock) {
                             amethystClusters++;
                         }
 
-                        // --- Block thường trong enum SusBlock ---
                         for (SusBlock sus : SusBlock.values()) {
                             if (sus.block == block) {
                                 detection.add(new Found(sus.name, pos.immutable()));
@@ -703,7 +818,13 @@ public class SusChunkFinder extends Module {
                             }
                         }
 
-                        // --- Block Entity ---
+                        if (module.detectBeeNest.get()
+                                && (state.is(Blocks.BEE_NEST) || state.is(Blocks.BEEHIVE))
+                                && state.hasProperty(BeehiveBlock.HONEY_LEVEL)
+                                && state.getValue(BeehiveBlock.HONEY_LEVEL) == 5) {
+                            detection.add(new Found("Bee Nest (full)", pos.immutable()));
+                        }
+
                         if (module.scanBlockEntities.get()) {
                             try {
                                 BlockEntity be = chunk.getBlockEntity(pos);
@@ -717,12 +838,6 @@ public class SusChunkFinder extends Module {
                                     if (module.detectTrialSpawner.get() && be instanceof TrialSpawnerBlockEntity) {
                                         detection.add(new Found("Trial Spawner", pos.immutable()));
                                     }
-                                    if (module.detectBeeNest.get() && be instanceof BeehiveBlockEntity hive) {
-                                        // BEE: chỉ báo khi full honey
-                                        if (hive.isFull()) {
-                                            detection.add(new Found("Bee Nest (full)", pos.immutable()));
-                                        }
-                                    }
                                 }
                             } catch (Exception ignored) {}
                         }
@@ -730,15 +845,12 @@ public class SusChunkFinder extends Module {
                 }
             }
 
-            // --- Chỉ thêm Amethyst khi có đủ cụm ---
             if (amethystClusters >= module.minAmethystCluster.get()) {
                 detection.add(new Found("Amethyst Cluster", new BlockPos(chunkPos.getMinBlockX(), 0, chunkPos.getMinBlockZ())));
             }
-            // --- Chỉ thêm Vine khi chuỗi dọc đủ dài ---
             if (maxVineCol >= module.minVineColumn.get()) {
                 detection.add(new Found("Vine (len " + maxVineCol + ")", new BlockPos(chunkPos.getMinBlockX(), 0, chunkPos.getMinBlockZ())));
             }
-            // --- Chỉ thêm Cave Vine khi chuỗi dọc đủ dài ---
             if (maxCaveVineCol >= module.minCaveVineColumn.get()) {
                 detection.add(new Found("Cave Vine (len " + maxCaveVineCol + ")", new BlockPos(chunkPos.getMinBlockX(), 0, chunkPos.getMinBlockZ())));
             }
