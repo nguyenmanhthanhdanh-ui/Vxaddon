@@ -308,7 +308,7 @@ public class SusChunkFinderV2 extends Module {
                 if (bypassQueued.contains(chunk)) continue;
                 long last = bypassLastScanTick.getOrDefault(chunk, -1L);
                 if (last != -1L && tick - last < RESCAN_INTERVAL) continue;
-                bypassQueue.add(new BypassScanTask(chunk, vineMinLength.get(), caveVineMinLength.get(),0)
+                bypassQueue.add(new BypassScanTask(chunk, vineMinLength.get(), caveVineMinLength.get(), 0)
                 bypassQueued.add(chunk);
             }
         }
